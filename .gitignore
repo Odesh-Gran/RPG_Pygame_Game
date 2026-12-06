@@ -23,3 +23,12 @@ Thumbs.db
 
 saves/*
 !saves/.gitkeep
+
+# PyInstaller
+build/
+dist/
+*.spec
+
+# Кэш Python
+__pycache__/
+*.pyc
