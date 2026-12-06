@@ -8,7 +8,14 @@ import webbrowser
 from game_api import GameAPI
 from config import WIDTH, HEIGHT, GOLD, DARK_RED, WHITE, BLACK, GRAY, HEALTH_GREEN, HEALTH_RED
 
-REMEMBER_FILE = "remembered_account.json"
+# ===== ОПРЕДЕЛЯЕМ БАЗОВУЮ ПАПКУ =====
+if getattr(sys, 'frozen', False):
+    BASE_DIR = os.path.dirname(sys.executable)
+else:
+    BASE_DIR = os.path.abspath(".")
+
+# Путь к файлу запоминания теперь строится рядом с .exe
+REMEMBER_FILE = os.path.join(BASE_DIR, "remembered_account.json")
 REGISTER_URL = "https://castle-survival.ru/"
 
 # Локальные цвета для полей (чтобы не сливались с общим фоном)

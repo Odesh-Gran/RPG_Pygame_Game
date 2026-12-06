@@ -1,11 +1,20 @@
 import os
+import sys
 import json
 from systems import time_system as время
 import pygame
 from systems import barriers as барьеры
 
+# ===== ОПРЕДЕЛЯЕМ БАЗОВУЮ ПАПКУ (для .exe и для разработки) =====
+if getattr(sys, 'frozen', False):
+    # Если запущено из .exe — берем папку, где лежит .exe
+    BASE_DIR = os.path.dirname(sys.executable)
+else:
+    # Если запущено из PyCharm — берем корень проекта
+    BASE_DIR = os.path.abspath(".")
+
 # Папка для сохранений
-SAVE_DIR = "saves"
+SAVE_DIR = os.path.join(BASE_DIR, "saves")
 MAX_SAVES = 5
 
 
@@ -19,7 +28,7 @@ def ensure_save_dir():
 def get_save_info(slot):
     """Получает информацию о сохранении в слоте"""
     ensure_save_dir()
-    save_file = f"{SAVE_DIR}/save_{slot}.json"
+    save_file = os.path.join(SAVE_DIR, f"save_{slot}.json")
 
     if not os.path.exists(save_file):
         return None
@@ -74,7 +83,6 @@ def сохранить_игру(игрок, локация, chest_inventory, slo
             "оружие": None,
             "инвентарь": [],
             "монета": 0,
-            #КВЕСТЫ
             "ежедневные_квесты": [],
             "ежедневные_квесты_прогресс": {},
             "ежедневные_квесты_дата": "",
@@ -96,14 +104,12 @@ def сохранить_игру(игрок, локация, chest_inventory, slo
             "уровень": игрок.get("уровень", 1),
             "класс": игрок.get("класс", "Неизвестно"),
             "timestamp": pygame.time.get_ticks(),
-            # ===== ДОБАВЛЯЕМ БАРЬЕРЫ В СЕЙВ =====
             "открытые_барьеры": list(барьеры.открытые_барьеры),
-            # =====================================
             "час": время.получить_час(),
             "минута": время.получить_минуту(),
         }
 
-        save_path = f"{SAVE_DIR}/save_{slot}.json"
+        save_path = os.path.join(SAVE_DIR, f"save_{slot}.json")
         with open(save_path, 'w', encoding='utf-8') as f:
             json.dump(данные, f, ensure_ascii=False, indent=2)
 
@@ -120,7 +126,7 @@ def сохранить_игру(игрок, локация, chest_inventory, slo
 def загрузить_игру(slot):
     """Загружает игру из указанного слота"""
     try:
-        save_path = f"{SAVE_DIR}/save_{slot}.json"
+        save_path = os.path.join(SAVE_DIR, f"save_{slot}.json")
 
         if not os.path.exists(save_path):
             print(f"❌ Файл {save_path} не найден!")

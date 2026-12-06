@@ -2,21 +2,32 @@
 import requests
 import json
 import os
+import sys
+
 
 class GameAPI:
     def __init__(self, base_url="https://api.castle-survival.ru/api/v1"):
         self.base_url = base_url
         self.token = None
-        self.token_file = "token.json"
+
+        # ===== ОПРЕДЕЛЯЕМ ПУТЬ К ТОКЕНУ (для .exe и для разработки) =====
+        if getattr(sys, 'frozen', False):
+            # Если запущено из .exe — берем папку, где лежит .exe
+            base_dir = os.path.dirname(sys.executable)
+        else:
+            # Если запущено из PyCharm — берем корень проекта
+            base_dir = os.path.abspath(".")
+
+        self.token_file = os.path.join(base_dir, "token.json")
 
     def set_token(self, token):
         self.token = token
-        with open(self.token_file, "w") as f:
+        with open(self.token_file, "w", encoding="utf-8") as f:
             json.dump({"token": token}, f)
 
     def load_token(self):
         if os.path.exists(self.token_file):
-            with open(self.token_file, "r") as f:
+            with open(self.token_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 self.token = data.get("token")
                 return self.token

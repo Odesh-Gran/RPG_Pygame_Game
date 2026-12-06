@@ -2,6 +2,10 @@
 import sys
 import os
 
+# ===== ФИКС ДЛЯ PYINSTALLER =====
+if getattr(sys, 'frozen', False):
+    # Если игра запущена как .exe, меняем рабочую директорию на временную папку с ассетами
+    os.chdir(sys._MEIPASS)
 # ===== СТОРОННИЕ БИБЛИОТЕКИ =====
 # noinspection PyUnresolvedReferences
 from pyvidplayer2 import Video
