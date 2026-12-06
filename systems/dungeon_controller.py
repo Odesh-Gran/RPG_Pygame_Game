@@ -1,4 +1,5 @@
 # systems/dungeon_controller.py
+from systems.battle_system import start_battle_gui
 """
 Управление данжами: Зачарованный лес и Древний склеп.
 Выделено из gui_game.py при рефакторинге.
@@ -92,7 +93,7 @@ class DungeonController:
                 if encounter_type == "boss" or enemy_name in враги.ЛЕСНЫЕ_БОССЫ:
                     self.start_boss_battle(enemy_name)
                 else:
-                    game.start_battle(enemy_name)
+                    start_battle_gui(game, enemy_name)
 
                 game.режим = "бой"
                 game.exploration_in_battle = True
@@ -100,9 +101,6 @@ class DungeonController:
 
         # Отрисовка
         game.exploration_zone.draw(game.screen)
-        game.draw_status()
-        game.draw_actions()
-        game.draw_log_panel()
         self.draw_ui()
         self._draw_exit_button()
 
@@ -145,30 +143,8 @@ class DungeonController:
 
     # ========== БОССЫ ==========
     def start_boss_battle(self, boss_name):
+        from systems.battle_system import start_battle_gui
+
         game = self.game
-
-        # Сброс боевых параметров
-        game.battle.battle_ended = False
-        game.battle.enemy_data = None
-        game.enemy_bleed_duration = 0
-        game.enemy_bleed_damage = 0
-        game.enemy_stunned = False
-        game.enemy_weakened_duration = 0
-        game.blocking = False
-        game.enemy_damage_multiplier = 1.0
-
-        game.режим = "бой"
-        game.current_enemy = boss_name
-        game.enemy_data = враги.получить_босса(boss_name).copy()
-        game.enemy_health = game.enemy_data["здоровье"]
-        game.battle_log = [f"👑 ПЕРЕД ТОБОЙ {boss_name.replace('_', ' ').upper()}!"]
         game.is_boss_battle = True
-
-        # Прокидываем данные в BattleSystem
-        game.battle.current_enemy = boss_name
-        game.battle.enemy_data = game.enemy_data
-        game.battle.enemy_health = game.enemy_health
-        game.battle.battle_log = game.battle_log
-
-        game.start_battle_animation()
-        время.пройти_время(2)
+        start_battle_gui(game, boss_name)

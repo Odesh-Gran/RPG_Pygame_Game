@@ -2,15 +2,14 @@ import pygame
 from config import WIDTH, HEIGHT, GOLD, WHITE, BLOOD_RED, HEALTH_GREEN, HEALTH_BG, HEALTH_YELLOW, HEALTH_RED
 from config import *
 
-def draw_item_tooltip(game, item_name, x, y):
-    """Рисует всплывающую подсказку с информацией о предмете"""
 
+def draw_item_tooltip(game, item_name, x, y):
+    """Рисует всплывающую подсказку с информацией о предмете (с авто-размером и защитой от вылета)."""
     from entities import items as предметы
     item_data = предметы.предметы.get(item_name, {})
 
     info_lines = []
-
-    info_lines.append(("=== " + item_name + " ===", GOLD))
+    info_lines.append((f"=== {item_name} ===", GOLD))
 
     item_type = item_data.get("тип", "неизвестно")
     info_lines.append((f"Тип: {item_type}", WHITE))
@@ -19,7 +18,6 @@ def draw_item_tooltip(game, item_name, x, y):
         урон = item_data.get("урон", 0)
         тип_оружия = item_data.get("тип_оружия", "одноручное")
         требование = item_data.get("требуемый_навык", 0)
-
         info_lines.append((f"Урон: +{урон}", BLOOD_RED))
         info_lines.append((f"Тип оружия: {тип_оружия}", WHITE))
         if требование > 0:
@@ -33,7 +31,6 @@ def draw_item_tooltip(game, item_name, x, y):
         лечение = item_data.get("здоровье", 5)
         кулинария_бонус = game.игрок.get("кулинария", 0)
         итоговое_лечение = лечение + кулинария_бонус
-
         info_lines.append((f"Восстанавливает: {лечение} HP", HEALTH_GREEN))
         if кулинария_бонус > 0:
             info_lines.append((f"Бонус кулинарии: +{кулинария_бонус} HP", GOLD))
@@ -44,7 +41,7 @@ def draw_item_tooltip(game, item_name, x, y):
         повышение = item_data.get("повышение", 5)
         info_lines.append((f"Увеличивает {навык} на {повышение}", GOLD))
 
-    elif item_type == "аксессуар" or item_type == "амулет":
+    elif item_type in ("аксессуар", "амулет"):
         эффект = item_data.get("эффект", "неизвестный")
         if эффект == "вампиризм":
             info_lines.append((f"Эффект: Вампиризм (лечение от урона)", BLOOD_RED))
@@ -57,21 +54,24 @@ def draw_item_tooltip(game, item_name, x, y):
         else:
             info_lines.append((f"Эффект: {эффект}", GOLD))
 
-    # Описание (если есть) - теперь используем функцию напрямую
+    # Описание (больше не режется, переносится на нужное кол-во строк)
     описание = item_data.get("описание", "")
     if описание:
+        # 250 пикселей — максимальная ширина строки описания
         desc_lines = разбить_текст_на_строки(описание, 250, game.font_small)
-        for line in desc_lines[:2]:  # максимум 2 строки описания
+        for line in desc_lines:
             info_lines.append((line, (200, 200, 200)))
 
     цена = item_data.get("цена", 0)
     if цена > 0:
         info_lines.append((f"Цена: {цена} монет", GOLD))
 
+    # ===== РАСЧЕТ РАЗМЕРОВ =====
     line_height = 22
     padding = 10
     max_width = 0
 
+    # Находим самую длинную строку, чтобы вычислить ширину
     for line, _ in info_lines:
         text_surface = game.font_small.render(line, True, WHITE)
         max_width = max(max_width, text_surface.get_width())
@@ -79,18 +79,38 @@ def draw_item_tooltip(game, item_name, x, y):
     tooltip_width = max_width + padding * 2
     tooltip_height = len(info_lines) * line_height + padding * 2
 
+    # Позиция по умолчанию (справа и сверху от курсора)
     tooltip_x = x + 15
     tooltip_y = y - tooltip_height - 10
 
+    # ===== ЗАЩИТА ОТ ВЫЛЕТА ЗА ЭКРАН =====
+    # Если вылезает справа — показываем слева
     if tooltip_x + tooltip_width > WIDTH:
         tooltip_x = x - tooltip_width - 15
+    # Если вылезает слева
+    if tooltip_x < 0:
+        tooltip_x = 5
+
+    # Если вылезает сверху — показываем снизу
     if tooltip_y < 0:
         tooltip_y = y + 30
+    # Если вылезает снизу
+    if tooltip_y + tooltip_height > HEIGHT:
+        tooltip_y = HEIGHT - tooltip_height - 5
 
     tooltip_rect = pygame.Rect(tooltip_x, tooltip_y, tooltip_width, tooltip_height)
-    pygame.draw.rect(game.screen, (0, 0, 0, 230), tooltip_rect)
-    pygame.draw.rect(game.screen, GOLD, tooltip_rect, 2)
 
+    # ===== ФОН С ПРОЗРАЧНОСТЬЮ =====
+    # Обычный draw.rect не умеет в прозрачность, поэтому рисуем на Surface
+    bg_surf = pygame.Surface((tooltip_width, tooltip_height), pygame.SRCALPHA)
+    bg_surf.fill((15, 15, 25, 240))  # Темно-синий, почти непрозрачный
+
+    # Золотые уголки для красоты
+    pygame.draw.rect(bg_surf, GOLD, bg_surf.get_rect(), 2, border_radius=4)
+
+    game.screen.blit(bg_surf, tooltip_rect.topleft)
+
+    # ===== ТЕКСТ =====
     text_y = tooltip_y + padding
     for line, color in info_lines:
         text_surface = game.font_small.render(line, True, color)
@@ -100,7 +120,7 @@ def draw_item_tooltip(game, item_name, x, y):
 
 def draw_health_bar(game, x, y, width, height, current, maximum):
     """Рисует полоску здоровья"""
-    pygame.draw.rect(game.screen, HEALTH_BG, (x, y, width, height))
+    pygame.draw.rect(game.screen, HEALTH_BG, (x, y, width, height), border_radius=4)
 
     percent = current / maximum if maximum > 0 else 0
     if percent > 0.6:
@@ -112,28 +132,28 @@ def draw_health_bar(game, x, y, width, height, current, maximum):
 
     bar_width = int(width * percent)
     if bar_width > 0:
-        pygame.draw.rect(game.screen, color, (x, y, bar_width, height))
+        pygame.draw.rect(game.screen, color, (x, y, bar_width, height), border_radius=4)
 
-    pygame.draw.rect(game.screen, GOLD, (x, y, width, height), 2)
+    pygame.draw.rect(game.screen, GOLD, (x, y, width, height), 2, border_radius=4)
 
     health_text = game.font_small.render(f"{current}/{maximum}", True, WHITE)
-    game.screen.blit(health_text, (x + width // 2 - 30, y + 5))
+    game.screen.blit(health_text, (x + width // 2 - health_text.get_width() // 2, y + 3))
 
 
 def draw_mana_bar(game, x, y, width, height, current, maximum):
     """Рисует полоску маны"""
-    pygame.draw.rect(game.screen, (40, 40, 60), (x, y, width, height))
+    pygame.draw.rect(game.screen, (40, 40, 60), (x, y, width, height), border_radius=4)
 
     if maximum > 0:
         percent = current / maximum
         bar_width = int(width * percent)
         if bar_width > 0:
-            pygame.draw.rect(game.screen, (80, 120, 255), (x, y, bar_width, height))
+            pygame.draw.rect(game.screen, (80, 120, 255), (x, y, bar_width, height), border_radius=4)
 
-    pygame.draw.rect(game.screen, GOLD, (x, y, width, height), 2)
+    pygame.draw.rect(game.screen, GOLD, (x, y, width, height), 2, border_radius=4)
 
     mana_text = game.font_small.render(f"{current}/{maximum}", True, WHITE)
-    game.screen.blit(mana_text, (x + width // 2 - 30, y + 5))
+    game.screen.blit(mana_text, (x + width // 2 - mana_text.get_width() // 2, y + 3))
 
 
 def show_message(game, text, duration=60):
@@ -165,19 +185,37 @@ def разбить_текст_на_строки(text, max_width, font):
 
     return lines
 
-def draw_button(game, rect, text, is_primary):
-    """Универсальная отрисовка кнопки"""
+
+def draw_button(game, rect, text, is_primary=False, disabled=False):
+    """Универсальная отрисовка кнопки со скруглением и тенью"""
     mouse_pos = pygame.mouse.get_pos()
-    is_hover = rect.collidepoint(mouse_pos)
+    is_hover = rect.collidepoint(mouse_pos) and not disabled
 
-    if is_hover:
-        pygame.draw.rect(game.screen, GOLD, rect)
-        button_text = game.font_medium.render(text, True, BLACK)
+    # Тень
+    shadow = rect.move(0, 2)
+    pygame.draw.rect(game.screen, (0, 0, 0, 100), shadow, border_radius=6)
+
+    if disabled:
+        bg = (40, 40, 50)
+        border = (90, 90, 100)
+        text_color = (150, 150, 160)
+    elif is_hover:
+        bg = GOLD
+        border = (255, 230, 140)
+        text_color = BLACK
+    elif is_primary:
+        bg = DARK_RED
+        border = GOLD
+        text_color = WHITE
     else:
-        pygame.draw.rect(game.screen, DARK_RED, rect)
-        pygame.draw.rect(game.screen, GOLD, rect, 2)
-        button_text = game.font_medium.render(text, True, WHITE)
+        bg = (30, 30, 50)
+        border = GOLD
+        text_color = WHITE
 
+    pygame.draw.rect(game.screen, bg, rect, border_radius=6)
+    pygame.draw.rect(game.screen, border, rect, 2, border_radius=6)
+
+    button_text = game.font_medium.render(text, True, text_color)
     text_x = rect.x + rect.width // 2 - button_text.get_width() // 2
     text_y = rect.y + rect.height // 2 - button_text.get_height() // 2
     game.screen.blit(button_text, (text_x, text_y))

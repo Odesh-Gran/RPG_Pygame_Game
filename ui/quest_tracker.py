@@ -2,101 +2,120 @@ import pygame
 from config import *
 from ui.widgets import разбить_текст_на_строки
 
-def draw_quest_tracker(game):
-    """Отображает активные квесты на экране"""
-    if not game.показывать_квесты:
-        return
 
-    if game.режим == "бой":
+def _draw_tracker_panel(surface, rect, is_daily=False):
+    """Отрисовка фона панели трекера с градиентом и скруглением."""
+    panel = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+
+    # Градиент
+    for i in range(rect.height):
+        ratio = i / max(1, rect.height - 1)
+        if is_daily:
+            # Зеленоватый оттенок для ежедневных
+            r = int(10 + 15 * ratio)
+            g = int(25 + 15 * ratio)
+            b = int(10 + 10 * ratio)
+            border_color = HEALTH_GREEN
+        else:
+            # Темно-синий для обычных
+            r = int(15 + 15 * ratio)
+            g = int(15 + 10 * ratio)
+            b = int(30 + 20 * ratio)
+            border_color = GOLD
+
+        pygame.draw.line(panel, (r, g, b, 220), (0, i), (rect.width, i))
+
+    pygame.draw.rect(panel, border_color, panel.get_rect(), 2, border_radius=6)
+    surface.blit(panel, rect.topleft)
+
+
+def draw_quest_tracker(game):
+    """Отображает активные квесты на экране."""
+    if not game.показывать_квесты or game.режим == "бой":
         return
 
     активные_квесты = game.игрок.get("активные_квесты", [])
     if not активные_квесты:
         return
 
-    # ===== ПАРАМЕТРЫ =====
+    # Параметры
     panel_width = 320
-    panel_height = 30 + len(активные_квесты) * 75
+    max_quests = 5
+    item_height = 75
+    panel_height = 40 + min(len(активные_квесты), max_quests) * item_height
+
     panel_x = game.квесты_позиция_x
     panel_y = game.квесты_позиция_y
 
-    if panel_height > 400:
-        panel_height = 400
+    # Защита от вылета за экран
+    if panel_y + panel_height > HEIGHT - 200:  # 200px оставляем под статус-бар и действия
+        panel_height = HEIGHT - 200 - panel_y
+        max_quests = max(1, (panel_height - 40) // item_height)
 
-    # ===== ФОН =====
-    panel_surface = pygame.Surface((panel_width, panel_height), pygame.SRCALPHA)
+    panel_rect = pygame.Rect(panel_x, panel_y, panel_width, panel_height)
+    _draw_tracker_panel(game.screen, panel_rect, is_daily=False)
 
-    for i in range(panel_height):
-        ratio = i / panel_height
-        r = int(10 + 15 * ratio)
-        g = int(10 + 10 * ratio)
-        b = int(20 + 20 * ratio)
-        color = (r, g, b, 200)
-        pygame.draw.line(panel_surface, color, (0, i), (panel_width, i))
-
-    pygame.draw.rect(panel_surface, GOLD, panel_surface.get_rect(), 1)
-    game.screen.blit(panel_surface, (panel_x, panel_y))
-
-    # ===== ЗАГОЛОВОК =====
+    # Заголовок
     title = game.font_medium.render("КВЕСТЫ", True, GOLD)
-    title_x = panel_x + panel_width // 2 - title.get_width() // 2
-    game.screen.blit(title, (title_x, panel_y + 6))
+    game.screen.blit(title, (panel_rect.centerx - title.get_width() // 2, panel_y + 8))
 
-    # Разделитель
-    pygame.draw.line(game.screen, GOLD,
-                     (panel_x + 10, panel_y + 28),
-                     (panel_x + panel_width - 10, panel_y + 28), 1)
+    pygame.draw.line(game.screen, (70, 60, 40),
+                     (panel_x + 10, panel_y + 32),
+                     (panel_x + panel_width - 10, panel_y + 32), 1)
 
-    # ===== КВЕСТЫ =====
-    y = panel_y + 34
-    max_quests = min(len(активные_квесты), 5)
+    y = panel_y + 40
 
-    for i, квест_id in enumerate(активные_квесты[:max_quests]):
+    for i in range(max_quests):
+        if i >= len(активные_квесты):
+            break
+
+        квест_id = активные_квесты[i]
         квест = game.quest_system.получить_квест(квест_id)
         if not квест:
             continue
 
+        # Название
         name = квест.get("название", "???")
-        name_text = game.font_small.render(name, True, (255, 215, 0))
+        name_text = game.font_small.render(name, True, GOLD)
         game.screen.blit(name_text, (panel_x + 12, y))
         y += 18
 
+        # Описание (макс 2 строки)
         description = квест.get("описание", "")
-        # ВНИМАНИЕ: game._разбить_текст_на_строки должен существовать в Game
-        desc_lines = разбить_текст_на_строки(description, panel_width - 30, game.font_small)
-        desc_lines = desc_lines[:2]
+        if description:
+            desc_lines = разбить_текст_на_строки(description, panel_width - 24, game.font_small)
+            for line in desc_lines[:2]:
+                desc_text = game.font_small.render(line, True, (160, 160, 160))
+                game.screen.blit(desc_text, (panel_x + 14, y))
+                y += 16
 
-        for line in desc_lines:
-            desc_text = game.font_small.render(line, True, (180, 180, 180))
-            game.screen.blit(desc_text, (panel_x + 14, y))
-            y += 16
-
+        # Прогресс
         прогресс_строки = game.quest_system.получить_прогресс_строку(квест_id, game.игрок)
         if прогресс_строки:
-            prog_text = game.font_small.render(прогресс_строки[0][:35], True, (200, 200, 200))
+            prog_text = game.font_small.render(прогресс_строки[0][:38], True, (200, 200, 200))
             game.screen.blit(prog_text, (panel_x + 14, y))
-            y += 16
         else:
             status_text = game.font_small.render("В процессе...", True, (150, 150, 150))
             game.screen.blit(status_text, (panel_x + 14, y))
-            y += 16
+        y += 16
 
-        if i < len(активные_квесты[:max_quests]) - 1:
-            pygame.draw.line(game.screen, (80, 80, 100),
-                             (panel_x + 12, y),
-                             (panel_x + panel_width - 12, y), 1)
-            y += 6
+        # Разделитель
+        if i < min(len(активные_квесты), max_quests) - 1:
+            pygame.draw.line(game.screen, (50, 50, 70),
+                             (panel_x + 12, y + 2),
+                             (panel_x + panel_width - 12, y + 2), 1)
+            y += item_height - 50
 
-    if len(активные_квесты) > 5:
-        more_text = game.font_small.render(f"... и ещё {len(активные_квесты) - 5}", True, GRAY)
-        game.screen.blit(more_text, (panel_x + 12, y + 4))
+    # Если квестов больше, чем влезает
+    if len(активные_квесты) > max_quests:
+        more_text = game.font_small.render(f"... и ещё {len(активные_квесты) - max_quests}", True, GRAY)
+        game.screen.blit(more_text, (panel_x + 12, y))
 
 
 def draw_daily_quest_tracker(game):
-    """Отображает ежедневные квесты на экране"""
+    """Отображает ежедневные квесты на экране."""
     if not hasattr(game, 'quest_system'):
         return
-
     if not hasattr(game.quest_system, 'ежедневные_квесты'):
         return
 
@@ -109,8 +128,8 @@ def draw_daily_quest_tracker(game):
         game.quest_system.загрузить_ежедневные_квесты(game.игрок)
 
     активные = game.игрок.get("ежедневные_квесты", [])
-
     активные_незавершенные = []
+
     for квест_ид in активные:
         if not game.quest_system.проверить_ежедневный_квест(квест_ид, game.игрок):
             for квест in game.quest_system.ежедневные_квесты:
@@ -121,62 +140,54 @@ def draw_daily_quest_tracker(game):
     if not активные_незавершенные:
         return
 
+    # Параметры
     panel_width = 280
-    panel_height = 30 + len(активные_незавершенные) * 80
+    max_quests = 4
+    item_height = 80
+    panel_height = 40 + min(len(активные_незавершенные), max_quests) * item_height
+
     panel_x = WIDTH - panel_width - 20
     panel_y = 200
 
-    if panel_height > 380:
-        panel_height = 380
+    # Защита от вылета за экран
+    if panel_y + panel_height > HEIGHT - 200:
+        panel_height = HEIGHT - 200 - panel_y
+        max_quests = max(1, (panel_height - 40) // item_height)
 
-    panel_surface = pygame.Surface((panel_width, panel_height), pygame.SRCALPHA)
+    panel_rect = pygame.Rect(panel_x, panel_y, panel_width, panel_height)
+    _draw_tracker_panel(game.screen, panel_rect, is_daily=True)
 
-    for i in range(panel_height):
-        ratio = i / panel_height
-        r = int(10 + 15 * ratio)
-        g = int(30 + 20 * ratio)
-        b = int(10 + 10 * ratio)
-        color = (r, g, b, 200)
-        pygame.draw.line(panel_surface, color, (0, i), (panel_width, i))
-
-    pygame.draw.rect(panel_surface, HEALTH_GREEN, panel_surface.get_rect(), 2)
-
-    corner_size = 8
-    corners = [(2, 2), (panel_width - corner_size - 2, 2),
-               (2, panel_height - corner_size - 2), (panel_width - corner_size - 2, panel_height - corner_size - 2)]
-    for cx, cy in corners:
-        pygame.draw.rect(panel_surface, HEALTH_GREEN, (cx, cy, corner_size, corner_size), 2)
-
-    game.screen.blit(panel_surface, (panel_x, panel_y))
-
+    # Заголовок
     title = game.font_medium.render("ЕЖЕДНЕВНЫЕ", True, HEALTH_GREEN)
-    title_x = panel_x + panel_width // 2 - title.get_width() // 2
-    game.screen.blit(title, (title_x, panel_y + 6))
+    game.screen.blit(title, (panel_rect.centerx - title.get_width() // 2, panel_y + 8))
 
-    pygame.draw.line(game.screen, HEALTH_GREEN,
-                     (panel_x + 10, panel_y + 30),
-                     (panel_x + panel_width - 10, panel_y + 30), 1)
+    pygame.draw.line(game.screen, (40, 80, 40),
+                     (panel_x + 10, panel_y + 32),
+                     (panel_x + panel_width - 10, panel_y + 32), 1)
 
-    y = panel_y + 36
-    max_quests = min(len(активные_незавершенные), 4)
+    y = panel_y + 40
 
     for i in range(max_quests):
+        if i >= len(активные_незавершенные):
+            break
+
         квест = активные_незавершенные[i]
         квест_ид = квест.get("id")
-
         if not квест_ид:
             continue
 
+        # Название
         name = квест.get("название", "???")
         name_text = game.font_small.render(name, True, HEALTH_GREEN)
         game.screen.blit(name_text, (panel_x + 12, y))
         y += 18
 
+        # Прогресс
         прогресс = game.игрок.get("ежедневные_квесты_прогресс", {}).get(квест_ид, {})
         текущее = прогресс.get("текущее", 0)
         цель = квест.get("цели", {}).get("количество", 1)
-
         тип = квест.get("тип", "убить")
+
         if тип == "убить":
             прог_текст = f"Убито: {текущее}/{цель}"
         elif тип == "найти":
@@ -194,47 +205,41 @@ def draw_daily_quest_tracker(game):
         game.screen.blit(prog_text, (panel_x + 14, y))
         y += 16
 
-        bar_width = panel_width - 30
+        # Полоса прогресса (скругленная)
+        bar_width = panel_width - 28
         bar_height = 6
         bar_x = panel_x + 14
         bar_y = y
 
-        pygame.draw.rect(game.screen, (40, 40, 40), (bar_x, bar_y, bar_width, bar_height))
+        pygame.draw.rect(game.screen, (30, 30, 40), (bar_x, bar_y, bar_width, bar_height), border_radius=3)
 
         if цель > 0:
-            fill_width = int(bar_width * (текущее / цель))
-            fill_width = min(fill_width, bar_width)
+            fill_width = int(bar_width * (min(текущее, цель) / цель))
             if fill_width > 0:
-                for j in range(fill_width):
-                    ratio = j / bar_width
-                    r = int(200 + 55 * ratio)
-                    g = int(200 - 55 * ratio)
-                    color = (r, g, 0)
-                    pygame.draw.line(game.screen, color,
-                                     (bar_x + j, bar_y + 1),
-                                     (bar_x + j, bar_y + bar_height - 1))
+                # Градиент от желтого к зеленому
+                pygame.draw.rect(game.screen, (150, 200, 0), (bar_x, bar_y, fill_width, bar_height), border_radius=3)
 
-        pygame.draw.rect(game.screen, HEALTH_GREEN, (bar_x, bar_y, bar_width, bar_height), 1)
+        pygame.draw.rect(game.screen, HEALTH_GREEN, (bar_x, bar_y, bar_width, bar_height), 1, border_radius=3)
         y += 14
 
+        # Награда
         награда = квест.get("награда", {})
         награда_текст = []
-        if награда.get("опыт"):
-            награда_текст.append(f"+{награда['опыт']} опыта")
-        if награда.get("монеты"):
-            награда_текст.append(f"{награда['монеты']} монет")
+        if награда.get("опыт"): награда_текст.append(f"+{награда['опыт']} опыта")
+        if награда.get("монеты"): награда_текст.append(f"{награда['монеты']} монет")
 
         if награда_текст:
-            reward_text = game.font_tiny.render(" " + " ".join(награда_текст), True, GOLD)
+            reward_text = game.font_tiny.render(" ".join(награда_текст), True, GOLD)
             game.screen.blit(reward_text, (panel_x + 14, y))
             y += 16
 
-        if i < max_quests - 1:
+        # Разделитель
+        if i < min(len(активные_незавершенные), max_quests) - 1:
             pygame.draw.line(game.screen, (40, 60, 40),
-                             (panel_x + 12, y),
-                             (panel_x + panel_width - 12, y), 1)
-            y += 4
+                             (panel_x + 12, y + 2),
+                             (panel_x + panel_width - 12, y + 2), 1)
+            y += item_height - 60
 
-    if len(активные_незавершенные) > 4:
-        more_text = game.font_tiny.render(f"... и ещё {len(активные_незавершенные) - 4}", True, GRAY)
-        game.screen.blit(more_text, (panel_x + 12, y + 4))
+    if len(активные_незавершенные) > max_quests:
+        more_text = game.font_tiny.render(f"... и ещё {len(активные_незавершенные) - max_quests}", True, GRAY)
+        game.screen.blit(more_text, (panel_x + 12, y))

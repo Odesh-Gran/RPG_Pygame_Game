@@ -3,8 +3,59 @@ from config import *
 from entities import items as предметы
 from systems.crafting import craft_item
 
+
+def _draw_panel(surface, rect, fill_top=(20, 22, 40), fill_bottom=(12, 13, 26), border=GOLD, radius=8):
+    """Панель с вертикальным градиентом, рамкой и скруглёнными углами."""
+    panel = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+    for i in range(rect.height):
+        ratio = i / max(1, rect.height - 1)
+        r = int(fill_top[0] + (fill_bottom[0] - fill_top[0]) * ratio)
+        g = int(fill_top[1] + (fill_bottom[1] - fill_top[1]) * ratio)
+        b = int(fill_top[2] + (fill_bottom[2] - fill_top[2]) * ratio)
+        pygame.draw.line(panel, (r, g, b, 235), (0, i), (rect.width, i))
+    pygame.draw.rect(panel, border, panel.get_rect(), 2, border_radius=radius)
+    surface.blit(panel, rect.topleft)
+
+    # декоративные уголки
+    corner = 12
+    for cx, cy in [(0, 0), (rect.width - corner, 0),
+                   (0, rect.height - corner), (rect.width - corner, rect.height - corner)]:
+        pygame.draw.rect(panel, border, (cx, cy, corner, corner), 2, border_radius=3)
+    surface.blit(panel, rect.topleft)
+
+
+def _draw_button(surface, rect, text, font, hover=False, primary=True, disabled=False):
+    """Кнопка с тенью и подсветкой при наведении."""
+    shadow = rect.move(0, 2)
+    pygame.draw.rect(surface, (0, 0, 0, 120), shadow, border_radius=6)
+
+    if disabled:
+        bg = (40, 40, 50)
+        border = (90, 90, 100)
+        txt_color = (150, 150, 160)
+    elif hover:
+        bg = GOLD
+        border = (255, 230, 140)
+        txt_color = BLACK
+    elif primary:
+        bg = DARK_RED
+        border = GOLD
+        txt_color = WHITE
+    else:
+        bg = (30, 30, 50)
+        border = GOLD
+        txt_color = WHITE
+
+    pygame.draw.rect(surface, bg, rect, border_radius=6)
+    pygame.draw.rect(surface, border, rect, 2, border_radius=6)
+
+    label = font.render(text, True, txt_color)
+    surface.blit(label, (rect.centerx - label.get_width() // 2,
+                         rect.centery - label.get_height() // 2))
+
+
 def draw_craft(game):
-    """Отрисовка окна верстака с категориями и прокруткой"""
+    """Отрисовка окна верстака — красивая версия."""
     game.craft_buttons = []
     game.craft_items = []
 
@@ -15,106 +66,144 @@ def draw_craft(game):
         "МАТЕРИАЛЫ": ["шестерёнка"]
     }
 
-    if not hasattr(game, 'craft_category'):
+    if not hasattr(game, 'craft_category') or game.craft_category not in categories:
         game.craft_category = list(categories.keys())[0]
-
     if not hasattr(game, 'craft_scroll'):
         game.craft_scroll = 0
 
-    s = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-    s.fill((0, 0, 0, 200))
-    game.screen.blit(s, (0, 0))
+    # ===== Затемнение фона =====
+    overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    overlay.fill((0, 0, 0, 200))
+    game.screen.blit(overlay, (0, 0))
 
-    craft_rect = pygame.Rect(100, 50, 1080, 650)
-    pygame.draw.rect(game.screen, DARK_BLUE, craft_rect)
-    pygame.draw.rect(game.screen, GOLD, craft_rect, 3)
+    # ===== Главная панель =====
+    craft_rect = pygame.Rect(100, 40, 1080, 680)
+    _draw_panel(game.screen, craft_rect)
 
-    title = game.font_large.render("ВЕРСТАК", True, GOLD)
-    game.screen.blit(title, (WIDTH // 2 - title.get_width() // 2, 70))
+    # Заголовок с подчёркиванием
+    title = game.font_large.render("⚒  ВЕРСТАК  ⚒", True, GOLD)
+    game.screen.blit(title, (craft_rect.centerx - title.get_width() // 2, 60))
+    pygame.draw.line(game.screen, GOLD,
+                     (craft_rect.x + 40, 100), (craft_rect.right - 40, 100), 1)
 
-    y_res = 120
-    ресурсы_текст = game.font_medium.render("ТВОИ РЕСУРСЫ:", True, GOLD)
-    game.screen.blit(ресурсы_текст, (120, y_res))
+    # ===== Блок ресурсов =====
+    res_y = 115
+    res_header = game.font_medium.render("ТВОИ РЕСУРСЫ", True, GOLD)
+    game.screen.blit(res_header, (craft_rect.x + 30, res_y))
 
     ресурсы = {}
     for предмет in game.игрок["инвентарь"]:
-        if предмет in предметы.предметы and предметы.предметы[предмет]["тип"] == "ресурс":
+        данные = предметы.предметы.get(предмет)
+        if данные and данные.get("тип") == "ресурс":
             ресурсы[предмет] = ресурсы.get(предмет, 0) + 1
 
+    res_panel_rect = pygame.Rect(craft_rect.x + 30, res_y + 32,
+                                 craft_rect.width - 60, 40)
+    pygame.draw.rect(game.screen, (18, 18, 32), res_panel_rect, border_radius=6)
+    pygame.draw.rect(game.screen, (60, 60, 80), res_panel_rect, 1, border_radius=6)
+
     if ресурсы:
-        ресурсы_список = []
-        for предмет, количество in ресурсы.items():
-            ресурсы_список.append(f"{предмет} x{количество}")
-        ресурсы_строка = " | ".join(ресурсы_список)
-
-        if len(ресурсы_строка) > 80:
-            ресурсы_строка = ресурсы_строка[:80] + "..."
-
-        res_display = game.font_small.render(ресурсы_строка, True, WHITE)
-        game.screen.blit(res_display, (120, y_res + 25))
+        # рисуем ресурсы как бейджи в строку, с обрезкой по ширине
+        x = res_panel_rect.x + 10
+        y = res_panel_rect.y + 8
+        max_x = res_panel_rect.right - 10
+        for предмет, кол in ресурсы.items():
+            badge_text = game.font_small.render(f"{предмет} ×{кол}", True, WHITE)
+            badge_w = badge_text.get_width() + 16
+            if x + badge_w > max_x:
+                more = game.font_small.render("…", True, GRAY)
+                game.screen.blit(more, (x, y))
+                break
+            badge_rect = pygame.Rect(x, y, badge_w, 24)
+            pygame.draw.rect(game.screen, (40, 40, 60), badge_rect, border_radius=12)
+            pygame.draw.rect(game.screen, (80, 80, 110), badge_rect, 1, border_radius=12)
+            game.screen.blit(badge_text, (x + 8, y + 4))
+            x += badge_w + 8
     else:
-        res_display = game.font_small.render("Нет ресурсов", True, GRAY)
-        game.screen.blit(res_display, (120, y_res + 25))
+        empty = game.font_small.render("Нет ресурсов", True, GRAY)
+        game.screen.blit(empty, (res_panel_rect.x + 10, res_panel_rect.y + 10))
 
-    pygame.draw.line(game.screen, GOLD, (120, 180), (1060, 180), 2)
-
-    # ===== КАТЕГОРИИ =====
-    cat_x = 120
-    cat_y = 190
-    cat_spacing = 120
-
+    # ===== Категории (табы) =====
+    cat_x = craft_rect.x + 30
+    cat_y = 210
+    cat_spacing = 8
     game.category_buttons = []
-    for i, category in enumerate(categories.keys()):
-        cat_rect = pygame.Rect(cat_x + i * cat_spacing, cat_y, 110, 30)
 
-        if category == game.craft_category:
-            pygame.draw.rect(game.screen, GOLD, cat_rect)
-            cat_text = game.font_small.render(category, True, BLACK)
+    for category in categories.keys():
+        cat_text = game.font_small.render(category, True, WHITE)
+        w = cat_text.get_width() + 30
+        cat_rect = pygame.Rect(cat_x, cat_y, w, 34)
+
+        active = (category == game.craft_category)
+        hover = cat_rect.collidepoint(pygame.mouse.get_pos())
+
+        if active:
+            bg = GOLD
+            border = (255, 230, 140)
+            txt_color = BLACK
+        elif hover:
+            bg = (60, 50, 30)
+            border = GOLD
+            txt_color = WHITE
         else:
-            pygame.draw.rect(game.screen, DARK_RED, cat_rect)
-            pygame.draw.rect(game.screen, GOLD, cat_rect, 2)
-            cat_text = game.font_small.render(category, True, WHITE)
+            bg = (28, 28, 46)
+            border = (90, 80, 50)
+            txt_color = WHITE
 
-        game.screen.blit(cat_text, (cat_rect.x + 5, cat_rect.y + 5))
+        pygame.draw.rect(game.screen, bg, cat_rect, border_radius=6)
+        pygame.draw.rect(game.screen, border, cat_rect, 2, border_radius=6)
+
+        label = game.font_small.render(category, True, txt_color)
+        game.screen.blit(label, (cat_rect.centerx - label.get_width() // 2,
+                                 cat_rect.centery - label.get_height() // 2))
+
         game.category_buttons.append((category, cat_rect))
+        cat_x += w + cat_spacing
 
-    # ===== СПИСОК РЕЦЕПТОВ =====
+    # ===== Заголовки колонок =====
+    headers_y = 262
     name_header = game.font_small.render("РЕЦЕПТ", True, GOLD)
-    resources_header = game.font_small.render("НУЖНО", True, GOLD)
+    res_header = game.font_small.render("НУЖНО", True, GOLD)
+    game.screen.blit(name_header, (craft_rect.x + 30, headers_y))
+    game.screen.blit(res_header, (craft_rect.x + 350, headers_y))
+    pygame.draw.line(game.screen, (70, 60, 40),
+                     (craft_rect.x + 30, headers_y + 22),
+                     (craft_rect.right - 30, headers_y + 22), 1)
 
-    game.screen.blit(name_header, (120, 230))
-    game.screen.blit(resources_header, (450, 230))
-
+    # ===== Список рецептов =====
     category_recipes = []
     for recipe_name in categories[game.craft_category]:
         if recipe_name in game.craft_recipes:
             category_recipes.append((recipe_name, game.craft_recipes[recipe_name]))
 
-    y_start = 260
-    item_height = 45
+    y_start = 295
+    item_height = 48
     visible_items = 7
 
+    # Полоса прокрутки
     if len(category_recipes) > visible_items:
-        up_rect = pygame.Rect(1000, 230, 30, 30)
-        if up_rect.collidepoint(pygame.mouse.get_pos()):
-            pygame.draw.rect(game.screen, GOLD, up_rect)
-            up_text = game.font_medium.render("▲", True, BLACK)
-        else:
-            pygame.draw.rect(game.screen, DARK_RED, up_rect)
-            pygame.draw.rect(game.screen, GOLD, up_rect, 2)
-            up_text = game.font_medium.render("▲", True, WHITE)
-        game.screen.blit(up_text, (1005, 235))
-        game.craft_buttons.append(("scroll_up", up_rect))
+        track_x = craft_rect.right - 40
+        track_y = y_start
+        track_h = visible_items * item_height
+        pygame.draw.rect(game.screen, (25, 25, 40),
+                         (track_x, track_y, 8, track_h), border_radius=4)
+        thumb_h = max(30, int(track_h * visible_items / len(category_recipes)))
+        max_scroll = len(category_recipes) - visible_items
+        progress = game.craft_scroll / max_scroll if max_scroll else 0
+        thumb_y = track_y + int((track_h - thumb_h) * progress)
+        pygame.draw.rect(game.screen, GOLD,
+                         (track_x, thumb_y, 8, thumb_h), border_radius=4)
 
-        down_rect = pygame.Rect(1000, 570, 30, 30)
-        if down_rect.collidepoint(pygame.mouse.get_pos()):
-            pygame.draw.rect(game.screen, GOLD, down_rect)
-            down_text = game.font_medium.render("▼", True, BLACK)
-        else:
-            pygame.draw.rect(game.screen, DARK_RED, down_rect)
-            pygame.draw.rect(game.screen, GOLD, down_rect, 2)
-            down_text = game.font_medium.render("▼", True, WHITE)
-        game.screen.blit(down_text, (1005, 575))
+        # Кнопки прокрутки
+        up_rect = pygame.Rect(track_x - 11, headers_y - 2, 30, 28)
+        down_rect = pygame.Rect(track_x - 11, track_y + track_h + 6, 30, 28)
+        _draw_button(game.screen, up_rect, "▲", game.font_small,
+                     hover=up_rect.collidepoint(pygame.mouse.get_pos()),
+                     primary=False)
+        _draw_button(game.screen, down_rect, "▼", game.font_small,
+                     hover=down_rect.collidepoint(pygame.mouse.get_pos()),
+                     primary=False)
+        game.craft_buttons.append(("scroll_up", up_rect))
         game.craft_buttons.append(("scroll_down", down_rect))
 
     start_index = game.craft_scroll
@@ -128,57 +217,68 @@ def draw_craft(game):
         for ресурс in рецепт["ресурсы"]:
             нужные_ресурсы[ресурс] = нужные_ресурсы.get(ресурс, 0) + 1
 
-        есть_все = True
-        for ресурс, нужно in нужные_ресурсы.items():
-            if ресурсы.get(ресурс, 0) < нужно:
-                есть_все = False
-                break
+        есть_все = all(ресурсы.get(r, 0) >= n for r, n in нужные_ресурсы.items())
 
-        item_rect = pygame.Rect(120, y - 3, 800, 35)
-        if item_rect.collidepoint(pygame.mouse.get_pos()):
-            pygame.draw.rect(game.screen, DARK_RED, item_rect)
+        row_rect = pygame.Rect(craft_rect.x + 20, y - 4,
+                               craft_rect.width - 60, item_height - 8)
+        hover = row_rect.collidepoint(pygame.mouse.get_pos())
 
+        # фон строки
+        if hover:
+            pygame.draw.rect(game.screen, (45, 40, 30), row_rect, border_radius=6)
+            pygame.draw.rect(game.screen, (100, 85, 50), row_rect, 1, border_radius=6)
+        else:
+            pygame.draw.rect(game.screen, (22, 22, 38), row_rect, border_radius=6)
+            pygame.draw.rect(game.screen, (45, 45, 65), row_rect, 1, border_radius=6)
+
+        # маркер доступности
+        marker_color = HEALTH_GREEN if есть_все else HEALTH_RED
+        pygame.draw.circle(game.screen, marker_color, (row_rect.x + 14, row_rect.centery), 5)
+
+        # название
         name_text = game.font_small.render(название, True, WHITE)
-        game.screen.blit(name_text, (120, y))
+        game.screen.blit(name_text, (row_rect.x + 30, row_rect.y + 10))
 
-        ресурсы_текст = []
+        # ресурсы
+        res_parts = []
         for ресурс, нужно in нужные_ресурсы.items():
-            if нужно > 1:
-                ресурсы_текст.append(f"{ресурс} x{нужно}")
-            else:
-                ресурсы_текст.append(ресурс)
+            have = ресурсы.get(ресурс, 0)
+            color = HEALTH_GREEN if have >= нужно else HEALTH_RED
+            res_parts.append((f"{ресурс}" + (f" ×{нужно}" if нужно > 1 else ""), color, have, нужно))
 
-        res_text = game.font_small.render(", ".join(ресурсы_текст), True, WHITE)
-        game.screen.blit(res_text, (450, y + 2))
+        res_x = row_rect.x + 320
+        for text, color, have, need in res_parts:
+            label = game.font_small.render(text, True, color)
+            game.screen.blit(label, (res_x, row_rect.y + 10))
+            res_x += label.get_width() + 12
 
-        indicator = "+" if есть_все else "-"
-        ind_text = game.font_small.render(indicator, True, WHITE)
-        game.screen.blit(ind_text, (920, y))
-
+        # кнопка создать
         if есть_все:
-            btn_rect = pygame.Rect(960, y - 3, 100, 30)
-            if btn_rect.collidepoint(pygame.mouse.get_pos()):
-                pygame.draw.rect(game.screen, GOLD, btn_rect)
-                btn_text = game.font_small.render("СОЗДАТЬ", True, BLACK)
-            else:
-                pygame.draw.rect(game.screen, DARK_RED, btn_rect)
-                pygame.draw.rect(game.screen, GOLD, btn_rect, 1)
-                btn_text = game.font_small.render("СОЗДАТЬ", True, WHITE)
-            game.screen.blit(btn_text, (btn_rect.x + 10, btn_rect.y + 5))
+            btn_rect = pygame.Rect(row_rect.right - 130, row_rect.y + 5, 110, 26)
+            _draw_button(game.screen, btn_rect, "СОЗДАТЬ", game.font_small,
+                         hover=btn_rect.collidepoint(pygame.mouse.get_pos()))
             game.craft_items.append((название, рецепт, btn_rect))
+        else:
+            btn_rect = pygame.Rect(row_rect.right - 130, row_rect.y + 5, 110, 26)
+            _draw_button(game.screen, btn_rect, "НЕ ХВАТАЕТ", game.font_small,
+                         disabled=True)
 
         y += item_height
 
-    back_rect = pygame.Rect(WIDTH // 2 - 100, 620, 200, 50)
-    pygame.draw.rect(game.screen, DARK_RED, back_rect)
-    pygame.draw.rect(game.screen, GOLD, back_rect, 2)
-    back_text = game.font_medium.render("НАЗАД", True, WHITE)
-    game.screen.blit(back_text, (WIDTH // 2 - back_text.get_width() // 2, 635))
+    if not category_recipes:
+        empty = game.font_medium.render("В этой категории пока нет рецептов", True, GRAY)
+        game.screen.blit(empty, (craft_rect.centerx - empty.get_width() // 2,
+                                 y_start + 100))
+
+    # ===== Кнопка НАЗАД =====
+    back_rect = pygame.Rect(craft_rect.centerx - 100, craft_rect.bottom - 70, 200, 46)
+    _draw_button(game.screen, back_rect, "НАЗАД", game.font_medium,
+                 hover=back_rect.collidepoint(pygame.mouse.get_pos()))
     game.craft_buttons.append(("back", back_rect))
 
 
 def handle_craft_click(game, pos):
-    """Обработка кликов в верстаке"""
+    """Обработка кликов в верстаке."""
     for action, rect in game.craft_buttons:
         if action == "back" and rect.collidepoint(pos):
             game.режим = "игра"
@@ -191,8 +291,7 @@ def handle_craft_click(game, pos):
             for recipe_name in game.craft_categories[game.craft_category]:
                 if recipe_name in game.craft_recipes:
                     рецепты_категории.append(recipe_name)
-
-            max_scroll = len(рецепты_категории) - 7
+            max_scroll = max(0, len(рецепты_категории) - 7)
             game.craft_scroll = min(max_scroll, game.craft_scroll + 1)
             return
 

@@ -3,10 +3,116 @@ from config import *
 from entities import items as предметы
 from ui.widgets import draw_item_tooltip
 
+
+# ===== Вспомогательные =====
+
+def _draw_panel(surface, rect, fill_top=(20, 22, 40), fill_bottom=(12, 13, 26),
+                border=GOLD, radius=8):
+    panel = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
+    for i in range(rect.height):
+        ratio = i / max(1, rect.height - 1)
+        r = int(fill_top[0] + (fill_bottom[0] - fill_top[0]) * ratio)
+        g = int(fill_top[1] + (fill_bottom[1] - fill_top[1]) * ratio)
+        b = int(fill_top[2] + (fill_bottom[2] - fill_top[2]) * ratio)
+        pygame.draw.line(panel, (r, g, b, 235), (0, i), (rect.width, i))
+    pygame.draw.rect(panel, border, panel.get_rect(), 2, border_radius=radius)
+    surface.blit(panel, rect.topleft)
+    corner = 12
+    for cx, cy in [(0, 0), (rect.width - corner, 0),
+                   (0, rect.height - corner), (rect.width - corner, rect.height - corner)]:
+        pygame.draw.rect(panel, border, (cx, cy, corner, corner), 2, border_radius=3)
+    surface.blit(panel, rect.topleft)
+
+
+def _draw_sub_panel(surface, rect, border=(90, 80, 50)):
+    pygame.draw.rect(surface, (18, 18, 32), rect, border_radius=6)
+    pygame.draw.rect(surface, border, rect, 1, border_radius=6)
+
+
+def _draw_section_title(surface, rect, title, font):
+    label = font.render(title, True, GOLD)
+    surface.blit(label, (rect.centerx - label.get_width() // 2, rect.y + 8))
+    pygame.draw.line(surface, (70, 60, 40),
+                     (rect.x + 15, rect.y + 34),
+                     (rect.right - 15, rect.y + 34), 1)
+
+
+def _draw_cell(surface, rect, hover=False, filled=True, border=GOLD):
+    if not filled:
+        pygame.draw.rect(surface, (30, 30, 40), rect, border_radius=6)
+        pygame.draw.rect(surface, (70, 70, 85), rect, 1, border_radius=6)
+    elif hover:
+        pygame.draw.rect(surface, (45, 40, 30), rect, border_radius=6)
+        pygame.draw.rect(surface, border, rect, 2, border_radius=6)
+    else:
+        pygame.draw.rect(surface, (22, 22, 38), rect, border_radius=6)
+        pygame.draw.rect(surface, border, rect, 1, border_radius=6)
+
+
+def _draw_back_button(surface, rect, font, hover=False):
+    shadow = rect.move(0, 2)
+    pygame.draw.rect(surface, (0, 0, 0, 120), shadow, border_radius=6)
+    if hover:
+        bg, border, txt = GOLD, (255, 230, 140), BLACK
+    else:
+        bg, border, txt = DARK_RED, GOLD, WHITE
+    pygame.draw.rect(surface, bg, rect, border_radius=6)
+    pygame.draw.rect(surface, border, rect, 2, border_radius=6)
+    label = font.render("НАЗАД", True, txt)
+    surface.blit(label, (rect.centerx - label.get_width() // 2,
+                         rect.centery - label.get_height() // 2))
+
+
+def _draw_scrollbar(surface, track_rect, scroll, total, visible):
+    pygame.draw.rect(surface, (25, 25, 40), track_rect, border_radius=4)
+    if total <= visible:
+        return
+    ratio = visible / total
+    thumb_h = max(24, int(track_rect.height * ratio))
+    max_scroll = total - visible
+    progress = scroll / max_scroll if max_scroll else 0
+    thumb_y = track_rect.y + int((track_rect.height - thumb_h) * progress)
+    pygame.draw.rect(surface, GOLD,
+                     (track_rect.x, thumb_y, track_rect.width, thumb_h),
+                     border_radius=4)
+
+
+def _draw_equip_slot(surface, game, rect, item_key, label, bonus_key, bonus_color, font_small, font_tiny):
+    """Рисует ячейку экипировки (оружие / броня / амулет)."""
+    _draw_cell(surface, rect, hover=rect.collidepoint(pygame.mouse.get_pos()))
+
+    item = game.игрок.get(item_key)
+    if item:
+        if item in game.item_icons:
+            icon = pygame.transform.scale(game.item_icons[item], (rect.width - 16, rect.height - 16))
+            surface.blit(icon, (rect.x + 8, rect.y + 8))
+        else:
+            name = font_small.render(item[:10] + ("..." if len(item) > 10 else ""), True, WHITE)
+            surface.blit(name, (rect.centerx - name.get_width() // 2,
+                                rect.centery - name.get_height() // 2))
+
+            if item in предметы.предметы:
+                bonus = предметы.предметы[item].get(bonus_key, 0)
+                if bonus:
+                    bonus_text = font_tiny.render(f"+{bonus}", True, bonus_color)
+                    surface.blit(bonus_text, (rect.x + 6, rect.bottom - 20))
+    else:
+        empty = font_small.render("ПУСТО", True, GRAY)
+        surface.blit(empty, (rect.centerx - empty.get_width() // 2,
+                             rect.centery - empty.get_height() // 2))
+
+    cap = font_tiny.render(label, True, GOLD)
+    surface.blit(cap, (rect.centerx - cap.get_width() // 2, rect.bottom + 4))
+
+
+# ===== Основная отрисовка =====
+
 def draw_inventory(game):
-    """Инвентарь с анимацией в стиле игры"""
+    """Инвентарь — красивая версия с прокруткой."""
     if not hasattr(game, 'inventory_animation_progress'):
         game.inventory_animation_progress = 0
+    if not hasattr(game, 'inventory_scroll'):
+        game.inventory_scroll = 0
 
     if game.inventory_animation_progress < 1:
         game.inventory_animation_progress += 0.08
@@ -15,411 +121,262 @@ def draw_inventory(game):
 
     mouse_pos = pygame.mouse.get_pos()
 
-    panel_width = 1300
-    panel_height = 620
-    start_y = -panel_height
-    current_y = start_y + (panel_height * game.inventory_animation_progress)
+    # ===== ⬇️ ОЧИСТКА ФОНА (чтобы не было "шлейфа") ⬇️ =====
+    if hasattr(game, 'backgrounds') and game.текущая_локация in game.backgrounds:
+        game.screen.blit(game.backgrounds[game.текущая_локация], (0, 0))
+    else:
+        game.screen.fill(BLACK)
+
+    overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    overlay.fill((0, 0, 0, 200))
+    game.screen.blit(overlay, (0, 0))
+    # ========================================================
+
+    # ===== Панель по центру =====
+    panel_w = min(1300, WIDTH - 60)
+    panel_h = min(620, HEIGHT - 60)
+    panel_x = (WIDTH - panel_w) // 2
+    panel_y_target = (HEIGHT - panel_h) // 2
+
+    # Анимация выезда сверху
+    start_y = -panel_h
+    current_y = start_y + (panel_y_target - start_y) * game.inventory_animation_progress
     panel_y = int(current_y)
-    panel_x = WIDTH // 2 - panel_width // 2
+    panel_rect = pygame.Rect(panel_x, panel_y, panel_w, panel_h)
 
-    panel_rect = pygame.Rect(panel_x, panel_y, panel_width, panel_height)
+    _draw_panel(game.screen, panel_rect)
 
-    for i in range(panel_height):
-        ratio = i / panel_height
-        r = int(26 + 15 * ratio)
-        g = int(26 + 10 * ratio)
-        b = int(46 + 20 * ratio)
-        color = (r, g, b)
-        pygame.draw.line(game.screen, color,
-                         (panel_x, panel_y + i),
-                         (panel_x + panel_width, panel_y + i))
-
-    pygame.draw.rect(game.screen, GOLD, panel_rect, 3)
-
-    corner_size = 20
-    corners = [
-        (panel_x, panel_y),
-        (panel_x + panel_width - corner_size, panel_y),
-        (panel_x, panel_y + panel_height - corner_size),
-        (panel_x + panel_width - corner_size, panel_y + panel_height - corner_size)
-    ]
-    for cx, cy in corners:
-        pygame.draw.rect(game.screen, GOLD, (cx, cy, corner_size, corner_size), 2)
-        pygame.draw.line(game.screen, GOLD, (cx + 5, cy + 5), (cx + corner_size - 5, cy + corner_size - 5), 1)
-        pygame.draw.line(game.screen, GOLD, (cx + corner_size - 5, cy + 5), (cx + 5, cy + corner_size - 5), 1)
-
+    # Заголовок
     title = game.font_large.render("ИНВЕНТАРЬ", True, GOLD)
-    title_shadow = game.font_large.render("ИНВЕНТАРЬ", True, (80, 60, 30))
-    title_x = panel_x + panel_width // 2 - title.get_width() // 2
-    game.screen.blit(title_shadow, (title_x + 3, panel_y + 23))
-    game.screen.blit(title, (title_x, panel_y + 20))
-
-    line_y = panel_y + 70
-    for i in range(2):
-        line_width = panel_width - 150 - i * 20
-        line_x = panel_x + 75 + i * 10
-        pygame.draw.line(game.screen, (GOLD[0], GOLD[1], GOLD[2], 100 - i * 30),
-                         (line_x, line_y + i),
-                         (line_x + line_width, line_y + i), 2)
-
-    # ===== ЛЕВАЯ ПАНЕЛЬ - ЭКИПИРОВКА =====
-    equip_panel_x = panel_x + 30
-    equip_panel_y = panel_y + 95
-    equip_panel_width = 280
-    equip_panel_height = 480
-
-    pygame.draw.rect(game.screen, (26, 26, 46), (equip_panel_x, equip_panel_y, equip_panel_width, equip_panel_height))
-    pygame.draw.rect(game.screen, GOLD, (equip_panel_x, equip_panel_y, equip_panel_width, equip_panel_height), 1)
-
-    equip_title = game.font_medium.render("ЭКИПИРОВКА", True, GOLD)
-    equip_title_x = equip_panel_x + equip_panel_width // 2 - equip_title.get_width() // 2
-    game.screen.blit(equip_title, (equip_title_x, equip_panel_y + 10))
-
+    game.screen.blit(title, (panel_rect.centerx - title.get_width() // 2, panel_rect.y + 15))
     pygame.draw.line(game.screen, GOLD,
-                     (equip_panel_x + 15, equip_panel_y + 40),
-                     (equip_panel_x + equip_panel_width - 15, equip_panel_y + 40), 1)
+                     (panel_rect.x + 40, panel_rect.y + 55),
+                     (panel_rect.right - 40, panel_rect.y + 55), 1)
+
+    # ===== ЛЕВАЯ КОЛОНКА: ЭКИПИРОВКА + ХАРАКТЕРИСТИКИ =====
+    equip_w = 300
+    equip_x = panel_rect.x + 30
+    equip_y = panel_rect.y + 75
+    # Оставляем отступ снизу под кнопку НАЗАД (60px) и отступ 15px
+    equip_h = panel_rect.height - 75 - 75
+    equip_rect = pygame.Rect(equip_x, equip_y, equip_w, equip_h)
+    _draw_sub_panel(game.screen, equip_rect)
+
+    _draw_section_title(game.screen, equip_rect, "ЭКИПИРОВКА", game.font_medium)
 
     cell_size = 80
-    spacing = 30
-    start_x = equip_panel_x + 30
-    row1_y = equip_panel_y + 55
+    slot_y1 = equip_rect.y + 50
+    slot_y2 = slot_y1 + cell_size + 30 # Уменьшили отступ между рядами
 
-    # Ячейка оружия
-    weapon_rect = pygame.Rect(start_x, row1_y, cell_size, cell_size)
-    pygame.draw.rect(game.screen, DARK_RED, weapon_rect)
-    pygame.draw.rect(game.screen, GOLD, weapon_rect, 2)
-
-    if game.игрок['оружие']:
-        if game.игрок['оружие'] in game.item_icons:
-            icon = game.item_icons[game.игрок['оружие']]
-            icon = pygame.transform.scale(icon, (64, 64))
-            icon_x = start_x + (cell_size - 64) // 2
-            icon_y = row1_y + (cell_size - 64) // 2
-            game.screen.blit(icon, (icon_x, icon_y))
-        else:
-            weapon_name = game.font_small.render(game.игрок['оружие'], True, WHITE)
-            if len(game.игрок['оружие']) > 12:
-                weapon_name = game.font_small.render(game.игрок['оружие'][:10] + "...", True, WHITE)
-            text_x = start_x + (cell_size - weapon_name.get_width()) // 2
-            text_y = row1_y + cell_size // 2 - 10
-            game.screen.blit(weapon_name, (text_x, text_y))
-
-            if game.игрок['оружие'] in предметы.предметы:
-                урон = предметы.предметы[game.игрок['оружие']].get("урон", 0)
-                dmg_text = game.font_tiny.render(f"+{урон}", True, BLOOD_RED)
-                game.screen.blit(dmg_text, (start_x + 5, row1_y + cell_size - 20))
-    else:
-        empty_text = game.font_small.render("ПУСТО", True, GRAY)
-        text_x = start_x + (cell_size - empty_text.get_width()) // 2
-        text_y = row1_y + cell_size // 2 - 5
-        game.screen.blit(empty_text, (text_x, text_y))
-
-    weapon_label = game.font_tiny.render("ОРУЖИЕ", True, GOLD)
-    game.screen.blit(weapon_label, (start_x + cell_size // 2 - weapon_label.get_width() // 2, row1_y + cell_size + 5))
+    # Оружие
+    weapon_rect = pygame.Rect(equip_x + 20, slot_y1, cell_size, cell_size)
+    _draw_equip_slot(game.screen, game, weapon_rect, 'оружие', "ОРУЖИЕ", "урон", BLOOD_RED,
+                     game.font_small, game.font_tiny)
     game.equip_weapon_rect = weapon_rect
 
-    # Ячейка брони
-    armor_x = start_x + cell_size + spacing
-    armor_rect = pygame.Rect(armor_x, row1_y, cell_size, cell_size)
-    pygame.draw.rect(game.screen, DARK_RED, armor_rect)
-    pygame.draw.rect(game.screen, GOLD, armor_rect, 2)
-
-    if game.игрок.get("броня"):
-        if game.игрок["броня"] in game.item_icons:
-            icon = game.item_icons[game.игрок["броня"]]
-            icon = pygame.transform.scale(icon, (64, 64))
-            icon_x = armor_x + (cell_size - 64) // 2
-            icon_y = row1_y + (cell_size - 64) // 2
-            game.screen.blit(icon, (icon_x, icon_y))
-        else:
-            armor_name = game.font_small.render(game.игрок["броня"], True, WHITE)
-            if len(game.игрок["броня"]) > 12:
-                armor_name = game.font_small.render(game.игрок["броня"][:10] + "...", True, WHITE)
-            text_x = armor_x + (cell_size - armor_name.get_width()) // 2
-            text_y = row1_y + cell_size // 2 - 10
-            game.screen.blit(armor_name, (text_x, text_y))
-
-            if game.игрок["броня"] in предметы.предметы:
-                защита = предметы.предметы[game.игрок["броня"]].get("защита", 0)
-                def_text = game.font_tiny.render(f"+{защита}", True, HEALTH_GREEN)
-                game.screen.blit(def_text, (armor_x + 5, row1_y + cell_size - 20))
-    else:
-        empty_text = game.font_small.render("ПУСТО", True, GRAY)
-        text_x = armor_x + (cell_size - empty_text.get_width()) // 2
-        text_y = row1_y + cell_size // 2 - 5
-        game.screen.blit(empty_text, (text_x, text_y))
-
-    armor_label = game.font_tiny.render("БРОНЯ", True, GOLD)
-    game.screen.blit(armor_label, (armor_x + cell_size // 2 - armor_label.get_width() // 2, row1_y + cell_size + 5))
+    # Броня
+    armor_rect = pygame.Rect(equip_x + 20 + cell_size + 30, slot_y1, cell_size, cell_size)
+    _draw_equip_slot(game.screen, game, armor_rect, 'броня', "БРОНЯ", "защита", HEALTH_GREEN,
+                     game.font_small, game.font_tiny)
     game.equip_armor_rect = armor_rect
 
-    # ===== РЯД 2: АМУЛЕТ =====
-    row2_y = row1_y + cell_size + 40
-    amulet_rect = pygame.Rect(start_x, row2_y, cell_size, cell_size)
-    pygame.draw.rect(game.screen, DARK_RED, amulet_rect)
-    pygame.draw.rect(game.screen, GOLD, amulet_rect, 2)
-
-    if game.игрок.get("амулет"):
-        if game.игрок["амулет"] in game.item_icons:
-            icon = game.item_icons[game.игрок["амулет"]]
-            icon = pygame.transform.scale(icon, (64, 64))
-            icon_x = start_x + (cell_size - 64) // 2
-            icon_y = row2_y + (cell_size - 64) // 2
-            game.screen.blit(icon, (icon_x, icon_y))
-        else:
-            amulet_name = game.font_small.render(game.игрок["амулет"], True, WHITE)
-            if len(game.игрок["амулет"]) > 12:
-                amulet_name = game.font_small.render(game.игрок["амулет"][:10] + "...", True, WHITE)
-            text_x = start_x + (cell_size - amulet_name.get_width()) // 2
-            text_y = row2_y + cell_size // 2 - 10
-            game.screen.blit(amulet_name, (text_x, text_y))
-    else:
-        empty_text = game.font_small.render("ПУСТО", True, GRAY)
-        text_x = start_x + (cell_size - empty_text.get_width()) // 2
-        text_y = row2_y + cell_size // 2 - 5
-        game.screen.blit(empty_text, (text_x, text_y))
-
-    amulet_label = game.font_tiny.render("АМУЛЕТ", True, GOLD)
-    game.screen.blit(amulet_label, (start_x + cell_size // 2 - amulet_label.get_width() // 2, row2_y + cell_size + 5))
+    # Амулет
+    amulet_rect = pygame.Rect(equip_x + 20, slot_y2, cell_size, cell_size)
+    _draw_equip_slot(game.screen, game, amulet_rect, 'амулет', "АМУЛЕТ", "защита", (120, 180, 255),
+                     game.font_small, game.font_tiny)
     game.equip_amulet_rect = amulet_rect
 
-    # ===== ХАРАКТЕРИСТИКИ С ЗДОРОВЬЕМ И МАНОЙ =====
-    stats_y = row2_y + cell_size + 30
+    # ===== ХАРАКТЕРИСТИКИ =====
+    stats_y = slot_y2 + cell_size + 25 # Придвинули выше
     stats_title = game.font_small.render("СОСТОЯНИЕ", True, GOLD)
-    game.screen.blit(stats_title, (equip_panel_x + equip_panel_width // 2 - stats_title.get_width() // 2, stats_y))
+    game.screen.blit(stats_title, (equip_rect.centerx - stats_title.get_width() // 2, stats_y))
 
-    health_text = game.font_small.render(f"Здоровье: {game.игрок['здоровье']}/{game.игрок['макс_здоровье']}", True, HEALTH_GREEN)
-    game.screen.blit(health_text, (equip_panel_x + 20, stats_y + 25))
+    health = game.font_small.render(
+        f"Здоровье: {game.игрок['здоровье']}/{game.игрок['макс_здоровье']}",
+        True, HEALTH_GREEN)
+    game.screen.blit(health, (equip_rect.x + 20, stats_y + 25))
 
-    mana_current = game.игрок.get('мана', 0)
-    mana_max = game.игрок.get('макс_мана', 50)
-    mana_text = game.font_small.render(f"Мана: {mana_current}/{mana_max}", True, (120, 180, 255))
-    game.screen.blit(mana_text, (equip_panel_x + 20, stats_y + 45))
+    mana = game.font_small.render(
+        f"Мана: {game.игрок.get('мана', 0)}/{game.игрок.get('макс_мана', 50)}",
+        True, (120, 180, 255))
+    game.screen.blit(mana, (equip_rect.x + 20, stats_y + 45))
 
     stats_title2 = game.font_small.render("ХАРАКТЕРИСТИКИ", True, GOLD)
-    game.screen.blit(stats_title2, (equip_panel_x + equip_panel_width // 2 - stats_title2.get_width() // 2, stats_y + 70))
+    game.screen.blit(stats_title2, (equip_rect.centerx - stats_title2.get_width() // 2,
+                                     stats_y + 75))
 
     сила = game.игрок.get('сила', 0) + game.игрок.get('сила_бонус', 0)
-    стойкость = game.игрок.get('стойкость', 0)
-    ловкость = game.игрок.get('ловкость', 0)
-    интеллект = game.игрок.get('интеллект', 0)
-    кулинария = game.игрок.get('кулинария', 0)
-
     stats = [
-        f"Сила: {сила}",
-        f"Стойкость: {стойкость}",
-        f"Ловкость: {ловкость}",
-        f"Интеллект: {интеллект}",
-        f"Кулинария: {кулинария}"
+        f"Сила: {сила}" + (f" (+{game.игрок['сила_бонус']})" if game.игрок.get('сила_бонус', 0) > 0 else ""),
+        f"Стойкость: {game.игрок.get('стойкость', 0)}",
+        f"Ловкость: {game.игрок.get('ловкость', 0)}",
+        f"Интеллект: {game.игрок.get('интеллект', 0)}",
+        f"Кулинария: {game.игрок.get('кулинария', 0)}",
     ]
+    for i, s in enumerate(stats):
+        t = game.font_small.render(s, True, WHITE)
+        game.screen.blit(t, (equip_rect.x + 20, stats_y + 100 + i * 20))
 
-    if game.игрок.get('сила_бонус', 0) > 0:
-        stats[0] = f"Сила: {сила} (+{game.игрок['сила_бонус']})"
+    # ===== ЦЕНТР: ИНВЕНТАРЬ-СЕТКА =====
+    belt_w = 85
+    belt_x = panel_rect.right - belt_w - 30
+    inv_x = equip_rect.right + 15
+    inv_w = belt_x - inv_x - 15 # Вычисляем ширину сетки, чтобы влез пояс справа
+    inv_rect = pygame.Rect(inv_x, equip_y, inv_w, equip_h)
+    _draw_sub_panel(game.screen, inv_rect)
+    _draw_section_title(game.screen, inv_rect, "ПРЕДМЕТЫ", game.font_medium)
 
-    for i, stat in enumerate(stats):
-        stat_text = game.font_small.render(stat, True, WHITE)
-        game.screen.blit(stat_text, (equip_panel_x + 20, stats_y + 95 + i * 20))
-
-    # ===== ПРАВАЯ ПАНЕЛЬ - ИНВЕНТАРЬ =====
-    inv_panel_x = equip_panel_x + equip_panel_width + 0
-    inv_panel_y = equip_panel_y
-    inv_panel_width = panel_width - (equip_panel_x + equip_panel_width + 20) - 30
-    inv_panel_height = equip_panel_height
-
-    pygame.draw.rect(game.screen, (26, 26, 46), (inv_panel_x, inv_panel_y, inv_panel_width, inv_panel_height))
-    pygame.draw.rect(game.screen, GOLD, (inv_panel_x, inv_panel_y, inv_panel_width, inv_panel_height), 1)
-
-    inv_title = game.font_medium.render("ИНВЕНТАРЬ", True, GOLD)
-    inv_title_x = inv_panel_x + inv_panel_width // 2 - inv_title.get_width() // 2
-    game.screen.blit(inv_title, (inv_title_x, inv_panel_y + 10))
-
-    pygame.draw.line(game.screen, GOLD,
-                     (inv_panel_x + 15, inv_panel_y + 40),
-                     (inv_panel_x + inv_panel_width - 15, inv_panel_y + 40), 1)
-
-    # ===== ЯЧЕЙКИ ИНВЕНТАРЯ =====
     cell_size_inv = 70
-    cols = (inv_panel_width - 50) // (cell_size_inv + 10)
-    rows = 5
     spacing_inv = 10
+    cols = max(1, (inv_rect.width - 40) // (cell_size_inv + spacing_inv))
+    rows_visible = max(1, (inv_rect.height - 60) // (cell_size_inv + spacing_inv))
 
-    start_x_inv = inv_panel_x + 25
-    start_y_inv = inv_panel_y + 55
+    start_x_inv = inv_rect.x + 20
+    start_y_inv = inv_rect.y + 50
 
-    предметы_игрока = game.игрок["инвентарь"]
+    # Данные
     подсчёт = {}
-    for предмет in предметы_игрока:
-        подсчёт[предмет] = подсчёт.get(предмет, 0) + 1
+    for item in game.игрок["инвентарь"]:
+        подсчёт[item] = подсчёт.get(item, 0) + 1
+    уникальные = sorted(подсчёт.keys())
 
-    уникальные_предметы = sorted(list(подсчёт.keys()))
+    total_rows = (len(уникальные) + cols - 1) // cols if уникальные else 0
+    max_scroll = max(0, total_rows - rows_visible)
+    game.inventory_scroll = max(0, min(game.inventory_scroll, max_scroll))
+
     game.inventory_items = []
-
     icon_size_inv = 48
 
-    for row in range(rows):
+    # Обрезка, чтобы ячейки не вылезали за панель
+    clip_before = game.screen.get_clip()
+    game.screen.set_clip(inv_rect)
+
+    for row in range(rows_visible):
+        real_row = row + game.inventory_scroll
         for col in range(cols):
             x = start_x_inv + col * (cell_size_inv + spacing_inv)
             y = start_y_inv + row * (cell_size_inv + spacing_inv)
-
             cell_rect = pygame.Rect(x, y, cell_size_inv, cell_size_inv)
 
-            pygame.draw.rect(game.screen, DARK_RED, cell_rect)
-            pygame.draw.rect(game.screen, GOLD, cell_rect, 2)
+            index = real_row * cols + col
+            if index < len(уникальные):
+                item = уникальные[index]
+                count = подсчёт[item]
+                hover = cell_rect.collidepoint(mouse_pos)
+                _draw_cell(game.screen, cell_rect, hover=hover, filled=True)
 
-            index = row * cols + col
-            if index < len(уникальные_предметы):
-                предмет = уникальные_предметы[index]
-                количество = подсчёт[предмет]
-
-                if предмет in game.item_icons:
-                    icon = game.item_icons[предмет]
-                    icon = pygame.transform.scale(icon, (icon_size_inv, icon_size_inv))
-                    icon_x = x + (cell_size_inv - icon_size_inv) // 2
-                    icon_y = y + (cell_size_inv - icon_size_inv) // 2 - 5
-                    game.screen.blit(icon, (icon_x, icon_y))
+                if item in game.item_icons:
+                    icon = pygame.transform.scale(game.item_icons[item],
+                                                  (icon_size_inv, icon_size_inv))
+                    game.screen.blit(icon, (x + (cell_size_inv - icon_size_inv) // 2,
+                                            y + (cell_size_inv - icon_size_inv) // 2 - 4))
                 else:
-                    короткое_название = предмет[:8] + ".." if len(предмет) > 8 else предмет
-                    item_text = game.font_tiny.render(короткое_название, True, WHITE)
-                    text_x = x + (cell_size_inv - item_text.get_width()) // 2
-                    text_y = y + cell_size_inv // 2 - 5
-                    game.screen.blit(item_text, (text_x, text_y))
+                    short = item[:8] + ".." if len(item) > 8 else item
+                    t = game.font_tiny.render(short, True, WHITE)
+                    game.screen.blit(t, (x + (cell_size_inv - t.get_width()) // 2,
+                                         y + cell_size_inv // 2 - 5))
 
-                if количество > 1:
-                    count_text = game.font_tiny.render(f"x{количество}", True, GOLD)
-                    count_x = x + cell_size_inv - count_text.get_width() - 3
-                    count_y = y + cell_size_inv - count_text.get_height() - 2
-                    game.screen.blit(count_text, (count_x, count_y))
+                if count > 1:
+                    c = game.font_tiny.render(f"x{count}", True, GOLD)
+                    game.screen.blit(c, (x + cell_size_inv - c.get_width() - 3,
+                                         y + cell_size_inv - c.get_height() - 2))
 
-                данные = предметы.предметы.get(предмет, {})
+                данные = предметы.предметы.get(item, {})
                 if данные.get("тип") == "еда":
-                    belt_btn = pygame.Rect(x + cell_size_inv - 50, y + cell_size_inv - 28, 24, 24)
-                    if belt_btn.collidepoint(mouse_pos):
-                        pygame.draw.rect(game.screen, GOLD, belt_btn)
-                        btn_text = game.font_tiny.render("П", True, BLACK)
-                    else:
-                        pygame.draw.rect(game.screen, DARK_RED, belt_btn)
-                        pygame.draw.rect(game.screen, GOLD, belt_btn, 1)
-                        btn_text = game.font_tiny.render("П", True, WHITE)
-                    game.screen.blit(btn_text, (belt_btn.x + 4, belt_btn.y + 2))
-                    game.inventory_items.append((belt_btn, "belt", предмет))
+                    belt_btn = pygame.Rect(x + cell_size_inv - 28, y + cell_size_inv - 26, 22, 22)
+                    hov = belt_btn.collidepoint(mouse_pos)
+                    pygame.draw.rect(game.screen,
+                                     GOLD if hov else DARK_RED, belt_btn, border_radius=4)
+                    pygame.draw.rect(game.screen, GOLD, belt_btn, 1, border_radius=4)
+                    bt = game.font_tiny.render("П", True, BLACK if hov else WHITE)
+                    game.screen.blit(bt, (belt_btn.centerx - bt.get_width() // 2,
+                                          belt_btn.centery - bt.get_height() // 2))
+                    game.inventory_items.append((belt_btn, "belt", item))
 
-                game.inventory_items.append((cell_rect, предмет))
+                game.inventory_items.append((cell_rect, item))
+            else:
+                _draw_cell(game.screen, cell_rect, filled=False)
 
-    # ===== ПАНЕЛЬ ПОЯСА (СПРАВА ОТ ИНВЕНТАРЯ, ВЕРТИКАЛЬНО) =====
-    belt_panel_x = inv_panel_x + inv_panel_width
-    belt_panel_y = panel_y + 95
-    belt_panel_width = 85
-    belt_panel_height = equip_panel_height
+    game.screen.set_clip(clip_before) # Снимаем обрезку
 
-    pygame.draw.rect(game.screen, (26, 26, 46), (belt_panel_x, belt_panel_y, belt_panel_width, belt_panel_height))
-    pygame.draw.rect(game.screen, GOLD, (belt_panel_x, belt_panel_y, belt_panel_width, belt_panel_height), 2)
+    # Скроллбар для сетки
+    if total_rows > rows_visible:
+        track = pygame.Rect(inv_rect.right - 12, start_y_inv, 6,
+                            rows_visible * (cell_size_inv + spacing_inv) - spacing_inv)
+        _draw_scrollbar(game.screen, track, game.inventory_scroll, total_rows, rows_visible)
 
-    belt_title = game.font_small.render("ПОЯС", True, GOLD)
-    title_x = belt_panel_x + belt_panel_width // 2 - belt_title.get_width() // 2
-    game.screen.blit(belt_title, (title_x, belt_panel_y + 10))
-
-    pygame.draw.line(game.screen, GOLD,
-                     (belt_panel_x + 10, belt_panel_y + 40),
-                     (belt_panel_x + belt_panel_width - 10, belt_panel_y + 40), 1)
+    # ===== ПРАВАЯ КОЛОНКА: ПОЯС =====
+    belt_rect_panel = pygame.Rect(belt_x, equip_y, belt_w, equip_h)
+    _draw_sub_panel(game.screen, belt_rect_panel)
+    _draw_section_title(game.screen, belt_rect_panel, "ПОЯС", game.font_small)
 
     пояс = game.игрок.get("пояс", [])
-    belt_slot_size = 60
+    belt_slot = 60
     belt_spacing = 8
-    start_y = belt_panel_y + 55
-    start_x = belt_panel_x + (belt_panel_width - belt_slot_size) // 2
+    belt_start_y = belt_rect_panel.y + 50
+    belt_start_x = belt_rect_panel.x + (belt_w - belt_slot) // 2
 
     for i in range(5):
-        y = start_y + i * (belt_slot_size + belt_spacing)
-        x = start_x
-
-        belt_rect = pygame.Rect(x, y, belt_slot_size, belt_slot_size)
-
-        shadow_rect = pygame.Rect(x + 2, y + 2, belt_slot_size, belt_slot_size)
-        pygame.draw.rect(game.screen, (0, 0, 0, 50), shadow_rect)
+        y = belt_start_y + i * (belt_slot + belt_spacing)
+        slot_rect = pygame.Rect(belt_start_x, y, belt_slot, belt_slot)
 
         if i < len(пояс) and пояс[i] is not None:
-            for j in range(belt_slot_size):
-                ratio = j / belt_slot_size
-                r = int(20 + 30 * ratio)
-                g = int(40 + 20 * ratio)
-                b = int(80 + 30 * ratio)
-                color = (r, g, b)
-                pygame.draw.line(game.screen, color, (x, y + j), (x + belt_slot_size, y + j))
-
-            pygame.draw.rect(game.screen, GOLD, belt_rect, 2)
-
             item = пояс[i]
-            if item in game.item_icons:
-                icon = game.item_icons[item]
-                icon = pygame.transform.scale(icon, (belt_slot_size - 12, belt_slot_size - 12))
-                game.screen.blit(icon, (x + 6, y + 6))
-            else:
-                name = game.font_tiny.render(item[:8], True, WHITE)
-                game.screen.blit(name, (x + 5, y + belt_slot_size // 2 - 5))
+            hover = slot_rect.collidepoint(mouse_pos)
+            _draw_cell(game.screen, slot_rect, hover=hover, filled=True)
 
+            if item in game.item_icons:
+                ic = pygame.transform.scale(game.item_icons[item], (belt_slot - 12, belt_slot - 12))
+                game.screen.blit(ic, (slot_rect.x + 6, slot_rect.y + 6))
+            else:
+                n = game.font_tiny.render(item[:8], True, WHITE)
+                game.screen.blit(n, (slot_rect.x + 5, slot_rect.centery - 5))
+
+            # номер
             num_bg = pygame.Surface((18, 18), pygame.SRCALPHA)
             num_bg.fill((0, 0, 0, 180))
-            game.screen.blit(num_bg, (x + 2, y + 2))
+            game.screen.blit(num_bg, (slot_rect.x + 2, slot_rect.y + 2))
             num = game.font_tiny.render(str(i + 1), True, GOLD)
-            game.screen.blit(num, (x + 5, y + 2))
+            game.screen.blit(num, (slot_rect.x + 5, slot_rect.y + 2))
 
-            remove_btn = pygame.Rect(x + belt_slot_size - 22, y + belt_slot_size - 22, 18, 18)
-            if remove_btn.collidepoint(mouse_pos):
-                pygame.draw.rect(game.screen, BLOOD_RED, remove_btn)
-                btn_text = game.font_tiny.render("В", True, WHITE)
-                pygame.draw.rect(game.screen, GOLD, remove_btn, 1)
-            else:
-                pygame.draw.rect(game.screen, (100, 0, 0, 150), remove_btn)
-                pygame.draw.rect(game.screen, GOLD, remove_btn, 1)
-                btn_text = game.font_tiny.render("В", True, WHITE)
-            game.screen.blit(btn_text, (remove_btn.x + 3, remove_btn.y + 1))
+            # кнопка снять
+            rm = pygame.Rect(slot_rect.right - 20, slot_rect.bottom - 20, 16, 16)
+            hov = rm.collidepoint(mouse_pos)
+            pygame.draw.rect(game.screen, BLOOD_RED if hov else (100, 0, 0), rm, border_radius=3)
+            pygame.draw.rect(game.screen, GOLD, rm, 1, border_radius=3)
+            vt = game.font_tiny.render("x", True, WHITE)
+            game.screen.blit(vt, (rm.centerx - vt.get_width() // 2,
+                                  rm.centery - vt.get_height() // 2))
+            game.inventory_items.append((rm, "belt_remove", i))
 
-            game.inventory_items.append((remove_btn, "belt_remove", i))
-
-            if belt_rect.collidepoint(mouse_pos):
-                tip_text = game.font_tiny.render(f"{item}", True, WHITE)
-                tip_x = x + belt_slot_size // 2 - tip_text.get_width() // 2
-                tip_y = y - 20
-                tip_bg = pygame.Surface((tip_text.get_width() + 10, 18), pygame.SRCALPHA)
+            if hover:
+                tip = game.font_tiny.render(item, True, WHITE)
+                tip_bg = pygame.Surface((tip.get_width() + 10, 18), pygame.SRCALPHA)
                 tip_bg.fill((0, 0, 0, 200))
-                game.screen.blit(tip_bg, (tip_x - 5, tip_y - 2))
-                game.screen.blit(tip_text, (tip_x, tip_y))
-
+                game.screen.blit(tip_bg, (slot_rect.centerx - tip_bg.get_width() // 2,
+                                          slot_rect.y - 24))
+                game.screen.blit(tip, (slot_rect.centerx - tip.get_width() // 2,
+                                       slot_rect.y - 22))
         else:
-            pygame.draw.rect(game.screen, (30, 30, 40), belt_rect)
-            pygame.draw.rect(game.screen, (80, 80, 90), belt_rect, 2)
-
+            _draw_cell(game.screen, slot_rect, filled=False)
             num_bg = pygame.Surface((18, 18), pygame.SRCALPHA)
             num_bg.fill((0, 0, 0, 150))
-            game.screen.blit(num_bg, (x + 2, y + 2))
+            game.screen.blit(num_bg, (slot_rect.x + 2, slot_rect.y + 2))
             num = game.font_tiny.render(str(i + 1), True, (60, 60, 70))
-            game.screen.blit(num, (x + 5, y + 2))
+            game.screen.blit(num, (slot_rect.x + 5, slot_rect.y + 2))
 
-            empty = game.font_tiny.render("пусто", True, (60, 60, 70))
-            game.screen.blit(empty, (x + belt_slot_size // 2 - empty.get_width() // 2, y + belt_slot_size // 2 - 5))
-
-    # Кнопка "Назад"
-    back_rect = pygame.Rect(panel_x + panel_width // 2 - 80, panel_y + panel_height - 50, 160, 40)
-    mouse_pos = pygame.mouse.get_pos()
-
-    if back_rect.collidepoint(mouse_pos):
-        pygame.draw.rect(game.screen, GOLD, back_rect)
-        back_text = game.font_medium.render("НАЗАД", True, BLACK)
-    else:
-        pygame.draw.rect(game.screen, DARK_RED, back_rect)
-        pygame.draw.rect(game.screen, GOLD, back_rect, 2)
-        back_text = game.font_medium.render("НАЗАД", True, WHITE)
-
-    text_x = back_rect.x + back_rect.width // 2 - back_text.get_width() // 2
-    text_y = back_rect.y + back_rect.height // 2 - back_text.get_height() // 2
-    game.screen.blit(back_text, (text_x, text_y))
-
+    # ===== Кнопка НАЗАД =====
+    back_rect = pygame.Rect(panel_rect.centerx - 100,
+                            panel_rect.bottom - 55, 200, 40) # Чуть выше и меньше высотой
+    _draw_back_button(game.screen, back_rect, game.font_medium,
+                      hover=back_rect.collidepoint(mouse_pos))
     game.inventory_back = back_rect
 
+    # ===== Тултипы =====
     hovered_item = None
     hover_pos = None
 
-    if weapon_rect.collidepoint(mouse_pos) and game.игрок['оружие']:
+    if weapon_rect.collidepoint(mouse_pos) and game.игрок.get('оружие'):
         hovered_item = game.игрок['оружие']
         hover_pos = (weapon_rect.centerx + 20, weapon_rect.centery)
     elif armor_rect.collidepoint(mouse_pos) and game.игрок.get("броня"):
@@ -431,18 +388,18 @@ def draw_inventory(game):
     else:
         for item in game.inventory_items:
             if len(item) == 2:
-                cell_rect, item_name = item
-                if cell_rect.collidepoint(mouse_pos):
-                    hovered_item = item_name
-                    hover_pos = (cell_rect.centerx + 20, cell_rect.centery)
+                rect, name = item
+                if rect.collidepoint(mouse_pos) and name not in ("belt_remove",):
+                    hovered_item = name
+                    hover_pos = (rect.centerx + 20, rect.centery)
                     break
 
     if hovered_item and hover_pos:
-        # Вызываем метод из Game, так как тултип тоже там
         draw_item_tooltip(game, hovered_item, hover_pos[0], hover_pos[1])
 
 
 def handle_inventory_click(game, pos):
+    """Логика кликов — без изменений."""
     if hasattr(game, 'inventory_back') and game.inventory_back.collidepoint(pos):
         if hasattr(game, 'previous_mode') and game.previous_mode == "эксплорейшн":
             game.режим = "эксплорейшн"
@@ -463,29 +420,16 @@ def handle_inventory_click(game, pos):
         if game.игрок.get("броня"):
             броня = game.игрок["броня"]
             данные = предметы.предметы.get(броня, {})
-
-            if "сила" in данные:
-                game.игрок["сила"] -= данные["сила"]
-            if "ловкость" in данные:
-                game.игрок["ловкость"] -= данные["ловкость"]
-            if "стойкость" in данные:
-                game.игрок["стойкость"] -= данные["стойкость"]
-            if "интеллект" in данные:
-                game.игрок["интеллект"] -= данные["интеллект"]
-            if "кулинария" in данные:
-                game.игрок["кулинария"] -= данные["кулинария"]
-            if "алхимия" in данные:
-                game.игрок["алхимия"] -= данные["алхимия"]
-            if "кузнечное_дело" in данные:
-                game.игрок["кузнечное_дело"] -= данные["кузнечное_дело"]
+            for stat in ("сила", "ловкость", "стойкость", "интеллект",
+                         "кулинария", "алхимия", "кузнечное_дело"):
+                if stat in данные:
+                    game.игрок[stat] -= данные[stat]
             if "защита" in данные:
                 game.игрок["защита_бонус"] = 0
-
             game.игрок["инвентарь"].append(броня)
             game.игрок["броня"] = None
             game.inventory.update_max_health()
             game.add_to_log(f"Снята {броня}")
-            print(f"✅ Снята {броня}")
         return
 
     if hasattr(game, 'equip_amulet_rect') and game.equip_amulet_rect.collidepoint(pos):
@@ -503,30 +447,23 @@ def handle_inventory_click(game, pos):
                 rect, action, data = item
                 if rect.collidepoint(pos):
                     if action == "belt":
-                        успех = game.inventory.add_to_belt(data)
-                        if успех:
+                        if game.inventory.add_to_belt(data):
                             game.inventory.remove_item(data)
                             game.add_to_log(f"{data} помещён на пояс")
-                            draw_inventory(game) # перерисовываем
                         else:
                             game.add_to_log("Пояс полон!")
                         return
                     elif action == "belt_remove":
-                        slot_index = data
                         пояс = game.игрок.get("пояс", [])
-                        if slot_index < len(пояс) and пояс[slot_index] is not None:
-                            зелье = пояс[slot_index]
-                            пояс[slot_index] = None
+                        if data < len(пояс) and пояс[data] is not None:
+                            зелье = пояс[data]
+                            пояс[data] = None
                             game.inventory.add_item(зелье)
                             game.add_to_log(f"{зелье} снят с пояса")
-                            draw_inventory(game) # перерисовываем
                         return
             else:
-                rect, предмет = item
+                rect, name = item
                 if rect.collidepoint(pos):
-                    успех, сообщение = game.inventory.use_item(предмет)
-                    if успех:
-                        game.add_to_log(сообщение)
-                    else:
-                        game.add_to_log(f"{сообщение}")
+                    успех, сообщение = game.inventory.use_item(name)
+                    game.add_to_log(сообщение if успех else f"{сообщение}")
                     return

@@ -1,13 +1,10 @@
 import pygame
-from config import WIDTH, HEIGHT, BLACK, WHITE, GRAY, FPS
+from config import WIDTH, HEIGHT, BLACK, WHITE, GRAY, GOLD, FPS
+
 
 def show_intro(game):
-    """Показывает вступительную заставку с историей"""
+    """Показывает вступительную заставку с историей."""
 
-    # Затемняем экран
-    game.screen.fill(BLACK)
-
-    # Разбиваем текст на строки
     intro_text = [
         "Ты родился в маленькой деревне, где каждый день был похож на другой.",
         "Однажды ты решил, что достоин большего. Ты бросил всё и отправился в путь.",
@@ -26,99 +23,135 @@ def show_intro(game):
         "Найди ли ты выход? Или останешься здесь навсегда?"
     ]
 
-    # Параметры отображения
-    font_intro = pygame.font.Font(None, 28)
-    y_offset = HEIGHT // 2 - 200
-    line_height = 35
+    font_intro = pygame.font.Font(None, 30)
+    line_height = 34
 
-    # Флаг пропуска анимации
-    skip_animation = False
+    total_lines = len(intro_text)
+    total_height = total_lines * line_height
+    y_start = HEIGHT // 2 - total_height // 2 - 20
 
-    # Сначала показываем текст с анимацией, пока не пропустят
-    for i, line in enumerate(intro_text):
-        if skip_animation:
-            break
+    # ===== СОСТОЯНИЕ =====
+    # "waiting" -> "typing" -> "done"
+    state = "waiting"
+    current_line_idx = 0
+    char_idx = 0
 
-        if line:
-            # Печатаем строку по буквам
-            current_text = ""
-            for char in line:
-                # Проверяем события во время печати
-                for event in pygame.event.get():
-                    if event.type == pygame.QUIT:
-                        return False
-                    elif event.type == pygame.KEYDOWN or event.type == pygame.MOUSEBUTTONDOWN:
-                        skip_animation = True
-                        break
+    CHAR_DELAY = 30   # мс на символ
+    LINE_DELAY = 300  # мс после строки
+    EMPTY_DELAY = 150 # мс на пустую строку
 
-                if skip_animation:
-                    break
+    last_update = pygame.time.get_ticks()
 
-                current_text += char
-                text_surface = font_intro.render(current_text, True, WHITE)
-                text_rect = text_surface.get_rect(center=(WIDTH // 2, y_offset + i * line_height))
+    # ===== ГЛАВНЫЙ ЦИКЛ =====
+    running = True
+    while running:
+        now = pygame.time.get_ticks()
 
-                # Очищаем область под строку (только текущую строку)
-                clear_rect = pygame.Rect(0, text_rect.y - 10, WIDTH, line_height + 20)
-                pygame.draw.rect(game.screen, BLACK, clear_rect)
-
-                game.screen.blit(text_surface, text_rect)
-                pygame.display.flip()
-
-                # Задержка
-                game.clock.tick(30)
-
-            # Пауза после строки (только если не пропущено)
-            if not skip_animation:
-                pause_until = pygame.time.get_ticks() + 300
-                while pygame.time.get_ticks() < pause_until:
-                    for event in pygame.event.get():
-                        if event.type == pygame.QUIT:
-                            return False
-                        elif event.type == pygame.KEYDOWN or event.type == pygame.MOUSEBUTTONDOWN:
-                            skip_animation = True
-                            break
-                    game.clock.tick(60)
-        else:
-            # Пустая строка
-            pass
-
-    # Если пропустили анимацию - показываем весь текст сразу
-    if skip_animation:
-        # Полностью очищаем экран
-        game.screen.fill(BLACK)
-
-        # Рисуем все строки целиком
-        for i, line in enumerate(intro_text):
-            if line:
-                text_surface = font_intro.render(line, True, WHITE)
-                text_rect = text_surface.get_rect(center=(WIDTH // 2, y_offset + i * line_height))
-                game.screen.blit(text_surface, text_rect)
-
-        pygame.display.flip()
-
-        # Небольшая пауза, чтобы игрок увидел текст
-        pause_until = pygame.time.get_ticks() + 500
-        while pygame.time.get_ticks() < pause_until:
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    return False
-            game.clock.tick(60)
-
-    # Ждём нажатия любой клавиши или клика
-    waiting = True
-    skip_text = game.font_small.render("Нажми любую клавишу или кликни, чтобы продолжить...", True, GRAY)
-    skip_rect = skip_text.get_rect(center=(WIDTH // 2, HEIGHT - 30))
-    game.screen.blit(skip_text, skip_rect)
-    pygame.display.flip()
-
-    while waiting:
+        # --- ОБРАБОТКА СОБЫТИЙ ---
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return False
-            elif event.type == pygame.KEYDOWN or event.type == pygame.MOUSEBUTTONDOWN:
-                waiting = False
-                break
+
+            if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
+                if state == "waiting":
+                    state = "typing"
+                    last_update = now  # сбрасываем таймер при старте
+                elif state == "typing":
+                    # Пропуск печати — показываем всё сразу
+                    state = "done"
+                elif state == "done":
+                    running = False
+                    break
+
+        # --- ЛОГИКА ПЕЧАТИ ---
+        if state == "typing":
+            if current_line_idx < total_lines:
+                line = intro_text[current_line_idx]
+
+                if line == "":
+                    # Пустая строка — короткая пауза и дальше
+                    if now - last_update > EMPTY_DELAY:
+                        current_line_idx += 1
+                        char_idx = 0
+                        last_update = now
+                else:
+                    if char_idx < len(line):
+                        # Печатаем следующий символ
+                        if now - last_update > CHAR_DELAY:
+                            char_idx += 1
+                            last_update = now
+                    else:
+                        # Строка напечатана — ждём паузу перед следующей
+                        if now - last_update > LINE_DELAY:
+                            current_line_idx += 1
+                            char_idx = 0
+                            last_update = now
+            else:
+                # Все строки напечатаны
+                state = "done"
+
+        # --- ОТРИСОВКА ---
+        game.screen.fill((10, 10, 15))
+
+        for i, line in enumerate(intro_text):
+            if not line:
+                continue
+
+            y = y_start + i * line_height
+
+            # Определяем видимую часть строки
+            if state == "done":
+                visible = line
+            elif state == "typing":
+                if i < current_line_idx:
+                    visible = line
+                elif i == current_line_idx:
+                    visible = line[:char_idx]
+                else:
+                    continue
+            else:  # state == "waiting"
+                continue
+
+            if visible:
+                text_surface = font_intro.render(visible, True, WHITE)
+                game.screen.blit(
+                    text_surface,
+                    (WIDTH // 2 - text_surface.get_width() // 2, y)
+                )
+
+                # Курсор в конце текущей печатаемой строки
+                if (
+                    state == "typing"
+                    and i == current_line_idx
+                    and now % 500 < 250
+                ):
+                    cursor_x = WIDTH // 2 + text_surface.get_width() // 2 + 2
+                    pygame.draw.line(
+                        game.screen, WHITE,
+                        (cursor_x, y + 5),
+                        (cursor_x, y + line_height - 10),
+                        2
+                    )
+
+        # --- ПОДСКАЗКИ ВНИЗУ ---
+        if state == "waiting":
+            hint = game.font_small.render(
+                "Нажми любую клавишу, чтобы начать...", True, GRAY
+            )
+            game.screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 50))
+        elif state == "typing":
+            hint = game.font_tiny.render(
+                "Клик или клавиша — пропустить", True, (80, 80, 80)
+            )
+            game.screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 30))
+        elif state == "done":
+            if now % 1000 < 500:
+                hint = game.font_small.render(
+                    "Нажми любую клавишу или кликни...", True, GRAY
+                )
+                game.screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 40))
+
+        pygame.display.flip()
         game.clock.tick(FPS)
 
     return True
