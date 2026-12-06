@@ -922,21 +922,17 @@ class Game:
         # ----- Торговля -----
         if self.режим == "торговля":
             if self.trade_mode == "sell":
-                # Подсчёт предметов для продажи
                 подсчёт = {}
                 for предмет in self.игрок["инвентарь"]:
                     подсчёт[предмет] = подсчёт.get(предмет, 0) + 1
-
                 max_scroll = max(0, len(подсчёт) - 7)
-
-                if y > 0:  # Прокрутка вверх
+                if y > 0:
                     self.trade_scroll = max(0, self.trade_scroll - 1)
-                else:  # Прокрутка вниз
+                else:
                     self.trade_scroll = min(max_scroll, self.trade_scroll + 1)
 
             elif self.trade_mode == "buy":
                 max_scroll = max(0, len(self.trade_goods) - 7)
-
                 if y > 0:
                     self.trade_scroll = max(0, self.trade_scroll - 1)
                 else:
@@ -945,18 +941,48 @@ class Game:
         # ----- Крафт -----
         elif self.режим == "крафт":
             if hasattr(self, 'craft_scroll'):
-                # Получаем рецепты для текущей категории
                 рецепты_категории = []
                 for recipe_name in self.craft_categories[self.craft_category]:
                     if recipe_name in self.craft_recipes:
                         рецепты_категории.append(recipe_name)
-
                 max_scroll = max(0, len(рецепты_категории) - 7)
-
                 if y > 0:
                     self.craft_scroll = max(0, self.craft_scroll - 1)
                 else:
                     self.craft_scroll = min(max_scroll, self.craft_scroll + 1)
+
+        elif self.режим == "сундук":
+            from ui.chest_ui import get_chest_layout
+            L = get_chest_layout()
+            left_col, right_col = L["left_col"], L["right_col"]
+            visible_rows = L["visible_rows"]
+
+            if not hasattr(self, 'chest_scroll_left'):
+                self.chest_scroll_left = 0
+            if not hasattr(self, 'chest_scroll_right'):
+                self.chest_scroll_right = 0
+
+            mouse_pos = pygame.mouse.get_pos()
+
+            if left_col.collidepoint(mouse_pos):
+                подсчёт = {}
+                for предмет in self.игрок["инвентарь"]:
+                    подсчёт[предмет] = подсчёт.get(предмет, 0) + 1
+                max_scroll = max(0, len(подсчёт) - visible_rows)
+                if y > 0:
+                    self.chest_scroll_left = max(0, self.chest_scroll_left - 1)
+                else:
+                    self.chest_scroll_left = min(max_scroll, self.chest_scroll_left + 1)
+
+            elif right_col.collidepoint(mouse_pos):
+                подсчёт = {}
+                for предмет in self.chest_inventory:
+                    подсчёт[предмет] = подсчёт.get(предмет, 0) + 1
+                max_scroll = max(0, len(подсчёт) - visible_rows)
+                if y > 0:
+                    self.chest_scroll_right = max(0, self.chest_scroll_right - 1)
+                else:
+                    self.chest_scroll_right = min(max_scroll, self.chest_scroll_right + 1)
 
     def игрок_умер(self):
         """Обработка смерти игрока"""
