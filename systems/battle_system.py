@@ -60,17 +60,42 @@ class BattleSystem:
         self.enemy_weakened_duration = 0
         self.blocking = False
         self.enemy_damage_multiplier = 1.0
-        self.enemy_data = None  # ← ОЧИЩАЕМ ЗДЕСЬ!
+        self.enemy_data = None
         self.enemy_health = 0
         self.battle_log = []
         self.round_number = 0
         # =================================
 
         self.current_enemy = enemy_name
-        self.enemy_data = враги.враги[enemy_name].copy()  # ← УСТАНАВЛИВАЕМ ЗАНОВО
+        self.enemy_data = враги.враги[enemy_name].copy()
         self.enemy_health = self.enemy_data["здоровье"]
 
         self.battle_log = [f"Нападает - {enemy_name.replace('_', ' ')}!"]
+
+        # ===== ПРЕДЗАГРУЗКА ИКОНОК НАВЫКОВ В КЭШ =====
+        import os
+        import pygame
+        from loaders.skill_loader import SkillLoader
+
+        if not hasattr(self.game, 'skill_icons_cache'):
+            self.game.skill_icons_cache = {}
+
+        for skill_id in self.player.get("выученные_навыки", []):
+            skill = SkillLoader.get_skill_by_id(self.game.skills_data, skill_id)
+            if skill and skill.get("тип") == "активный":
+                effect = skill.get("эффект", "damage")
+                path_id = f"assets/skills/{skill_id}.png"
+                path_type = f"assets/skills/{effect}.png"
+
+                try:
+                    if os.path.exists(path_id):
+                        icon = pygame.image.load(path_id).convert_alpha()
+                        self.game.skill_icons_cache[skill_id] = pygame.transform.scale(icon, (48, 48))
+                    elif os.path.exists(path_type):
+                        icon = pygame.image.load(path_type).convert_alpha()
+                        self.game.skill_icons_cache[skill_id] = pygame.transform.scale(icon, (48, 48))
+                except Exception as e:
+                    print(f"⚠️ Ошибка загрузки иконки навыка {skill_id}: {e}")
 
         return {
             "enemy_name": enemy_name,
@@ -767,8 +792,19 @@ def handle_battle_click(game, pos):
 def battle_flee(game):
     """Побег из боя"""
     успех = game.battle.battle_flee()
+
     if успех:
         game.режим = "игра"
+
+        # Останавливаем боевую музыку
+        game.music.остановить_музыку()
+
+        # Включаем музыку текущей локации (если она есть)
+        if game.music.есть_музыка(game.текущая_локация):
+            game.music.переключить_плейлист(game.текущая_локация, game.игра_загружена)
+
+        game.add_to_log("Ты сбежал с поля боя!")
+
     game.battle_log = game.battle.battle_log
 
 

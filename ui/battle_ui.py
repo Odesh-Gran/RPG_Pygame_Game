@@ -1,4 +1,4 @@
-import pygame
+import os
 from config import *
 from entities import items as предметы
 from ui.widgets import draw_health_bar, draw_mana_bar, разбить_текст_на_строки
@@ -348,16 +348,19 @@ def draw_skill_buttons(game):
         pygame.draw.rect(game.screen, bg, slot_rect, border_radius=6)
         pygame.draw.rect(game.screen, border, slot_rect, 2, border_radius=6)
 
-        # Иконка
-        skill_type = skill.get("эффект", "damage")
-        try:
-            icon = pygame.image.load(f"assets/skills/{skill_type}.svg").convert_alpha()
-            icon = pygame.transform.scale(icon, (slot_size - 16, slot_size - 16))
-            game.screen.blit(icon, (x + 8, y + 8))
-        except Exception:
+        # ===== ЗАГРУЖАЕМ ИКОНКУ ИЗ КЭША =====
+        skill_id = skill.get("id", "")
+
+        if skill_id in game.skill_icons_cache:
+            # Берем уже загруженную и отмасштабированную иконку
+            icon = game.skill_icons_cache[skill_id]
+        else:
+            # Если нет в кэше, рисуем заглушку (кружочек)
+            skill_type = skill.get("эффект", "damage")
             icon = _create_skill_icon_1(skill_type)
             icon = pygame.transform.scale(icon, (slot_size - 16, slot_size - 16))
-            game.screen.blit(icon, (x + 8, y + 8))
+
+        game.screen.blit(icon, (x + 8, y + 8))
 
         # Номер
         num = game.font_tiny.render(str(i + 1), True, GOLD if маны_хватает else GRAY)

@@ -154,6 +154,9 @@ class Game:
         load_item_icons(self)
         self.inventory = InventorySystem(self.игрок, self.item_icons)
 
+        self.skill_icons_cache = {}
+        self.item_icons_cache = {}
+
         # ========== ЗАГРУЗКА РЕСУРСОВ ==========
         self.close_icon = None
         load_close_icon(self)
@@ -1128,7 +1131,11 @@ class Game:
 
 
 if __name__ == "__main__":
+    from game_api import GameAPI
+    from ui.tk_login import TkLoginScreen  # Импортируем наш новый Tkinter-логин
+
     api = GameAPI()
+    pygame.init()  # Инициализируем Pygame заранее (нужно для звука и шрифтов)
 
     while True:
         token = None
@@ -1150,28 +1157,35 @@ if __name__ == "__main__":
         else:
             print("🔐 Сохранённого токена нет")
 
-        # ===== 2. Окно логина, если токена нет =====
+        # ===== 2. Окно логина (Tkinter), если токена нет =====
         if not token:
-            login = LoginScreen(api=api)
-            token = login.run()
+            print("🔐 Запуск окна авторизации (Tkinter)")
+            login_window = TkLoginScreen(api)
+            token = login_window.run()
 
-        if not token:
-            print("❌ Вход не выполнен. Выход.")
-            pygame.quit()
-            sys.exit()
+            if not token:
+                print("❌ Вход не выполнен. Выход.")
+                pygame.quit()
+                sys.exit()
 
         # ===== 3. Запуск игры =====
         print("✅ Вход выполнен! Запуск игры...")
+
+        # Восстанавливаем окно Pygame (если оно было скрыто)
         game = Game(api=api)
         game.run()
 
         # ===== 4. Проверяем, не запрошен ли logout =====
         if getattr(game, "logout_requested", False):
             print("🔓 Выход из аккаунта — возвращаемся к логину")
+
+            # Очищаем Pygame окно перед возвратом в Tkinter
             pygame.display.quit()
-            continue   # цикл заново → покажет LoginScreen
+            pygame.display.init()
+
+            continue  # цикл заново → покажет TkLoginScreen
         else:
-            break      # обычный выход
+            break  # обычный выход
 
     pygame.quit()
     sys.exit()

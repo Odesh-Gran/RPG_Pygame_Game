@@ -1,4 +1,5 @@
 import pygame
+import os
 from config import WIDTH, HEIGHT, BLACK, DARK_BLUE, DARK_RED
 
 def load_close_icon(game):
@@ -11,6 +12,7 @@ def load_close_icon(game):
         print(f"❌ Ошибка загрузки иконки закрытия: {e}")
         game.close_icon = None
 
+
 def load_action_icons(game):
     """Загружает иконки для кнопок действий"""
     icon_files = {
@@ -22,17 +24,30 @@ def load_action_icons(game):
         "exit": "assets/ui/buttons/exit.png",
         "trade": "assets/ui/buttons/trade.png",
         "craft": "assets/ui/buttons/craft.png",
-        "examine": "assets/ui/buttons/examine.png"
+        "examine": "assets/ui/buttons/examine.png",
+
+        # НОВЫЕ ИКОНКИ:
+        "rest": "assets/ui/buttons/rest.png",  # Отдохнуть
+        "chest": "assets/ui/buttons/chest.png",  # Сундук
+        "explore": "assets/ui/buttons/explore.png"  # Исследовать (для леса/склепа)
     }
 
+    game.action_icons = {}
     for key, path in icon_files.items():
         try:
-            icon = pygame.image.load(path).convert_alpha()
-            icon = pygame.transform.scale(icon, (24, 24))
-            game.action_icons[key] = icon
+            if os.path.exists(path):
+                img = pygame.image.load(path).convert_alpha()
+                # Масштабируем под размер кнопок в меню (обычно 48x48 или 56x56)
+                game.action_icons[key] = pygame.transform.scale(img, (56, 56))
+            else:
+                # Если файла нет — записываем None (тогда нарисуется пустая кнопка)
+                game.action_icons[key] = None
+                print(f"⚠️ Иконка не найдена: {path}")
         except Exception as e:
-            print(f"❌ Ошибка загрузки {key}: {e}")
+            print(f"❌ Ошибка загрузки иконки {key}: {e}")
             game.action_icons[key] = None
+
+    return game.action_icons
 
 def load_backgrounds(game):
     """Загружает фоны для всех локаций"""
