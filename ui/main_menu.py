@@ -1,6 +1,7 @@
 import pygame
 import os
-from pyvidplayer2 import VideoPlayer, Video
+import subprocess
+from pyvidplayer2 import Video, VideoPlayer
 from config import WIDTH, HEIGHT, GOLD, BLACK, WHITE, BLOOD_RED, FPS
 from loaders import save_manager as сохранение
 from ui.save_menus import show_load_menu
@@ -13,8 +14,8 @@ from ui.screens.intro import show_intro
 from ui.screens.class_selection import show_class_selection
 from ui.widgets import show_message
 
+
 def _stop_video_safely(video_player):
-    """Агрессивно убивает видео, чтобы освободить процессор."""
     if video_player:
         try:
             video_player.stop()
@@ -22,34 +23,57 @@ def _stop_video_safely(video_player):
         except:
             pass
 
-def show_main_menu(game):
-    """Главное меню с зацикленным видео-фоном и кнопками справа."""
-    print("🟢 show_main_menu запущена")
 
+def show_main_menu(game):
+    print("🟢 show_main_menu запущена")
     game.music.переключить_плейлист("меню", game.игра_загружена)
     барьеры.сбросить_открытые_барьеры()
+
+    # ===== СКРЫВАЕМ ФОНОВЫЕ ПРОЦЕССЫ WINDOWS =====
+    try:
+        startupinfo = subprocess.STARTUPINFO()
+        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startupinfo.wShowWindow = subprocess.SW_HIDE
+
+        _original_popen = subprocess.Popen
+
+        def _hidden_popen(*args, **kwargs):
+            if 'startupinfo' not in kwargs:
+                kwargs['startupinfo'] = startupinfo
+            return _original_popen(*args, **kwargs)
+
+        subprocess.Popen = _hidden_popen
+    except Exception:
+        pass
+    # ==============================================
 
     # ===== ЗАГРУЗКА ВИДЕО =====
     video_path = "assets/videos/menu_bg.mp4"
     video_player = None
+
+    # Создаем поверхность под оригинальный размер видео (768x768)
+    video_surf = pygame.Surface((768, 768))
+
     try:
         if os.path.exists(video_path):
-            video_player = VideoPlayer(Video(video_path), (0, 0, WIDTH, HEIGHT), loop=True)
-            video_player.zoom_to_fill()
-            print("✅ Видео-фон успешно загружено")
+            raw_video = Video(video_path)
+            video_player = VideoPlayer(raw_video, (0, 0, 768, 768), loop=True)
+
+            # ПРОГРЕВ: Принудительно обновляем видео и ждем 100 мс,
+            # чтобы ffmpeg успел запустить фоновый процесс без мигания
+            video_player.update()
+            pygame.time.wait(100)
+            print("✅ Видео-фон загружено и прогрето")
         else:
-            print(f"⚠️ Видео {video_path} не найдено.")
+            print(f"⚠️ Видео {video_path} не найдено!")
     except Exception as e:
         print(f"❌ Ошибка загрузки видео: {e}")
 
-    # ===== ПАРАМЕТРЫ КНОПОК (СПРАВА) =====
+    # ===== КНОПКИ =====
     btn_w, btn_h = 340, 64
     btn_gap = 18
     total_height = btn_h * 4 + btn_gap * 3
-
-    # Отступ справа 80px
     center_x = WIDTH - btn_w - 80
-    # Центрируем по вертикали
     start_y = HEIGHT // 2 - total_height // 2 + 40
 
     new_rect = pygame.Rect(center_x, start_y, btn_w, btn_h)
@@ -60,17 +84,14 @@ def show_main_menu(game):
     def draw_btn(rect, text, hover, danger=False):
         shadow = rect.move(0, 3)
         pygame.draw.rect(game.screen, (0, 0, 0, 120), shadow, border_radius=8)
-
         if hover:
             bg, border, txt_color = GOLD, (255, 230, 140), BLACK
         elif danger:
             bg, border, txt_color = (60, 20, 20), BLOOD_RED, (255, 200, 200)
         else:
             bg, border, txt_color = (30, 30, 50), GOLD, WHITE
-
         pygame.draw.rect(game.screen, bg, rect, border_radius=8)
         pygame.draw.rect(game.screen, border, rect, 2, border_radius=8)
-
         label = game.font_medium.render(text, True, txt_color)
         game.screen.blit(label, (rect.centerx - label.get_width() // 2,
                                  rect.centery - label.get_height() // 2))
@@ -78,24 +99,29 @@ def show_main_menu(game):
     menu_active = True
 
     while menu_active:
-        # 1. Отрисовка видео
+        # ===== ОТРИСОВКА ВИДЕО =====
         if video_player:
             video_player.update()
-            video_player.draw(game.screen)
+
+            # 1. Рисуем видео в оригинальном размере на нашу поверхность
+            video_player.draw(video_surf)
+
+            # 2. Принудительно растягиваем квадрат на весь экран
+            scaled_video = pygame.transform.scale(video_surf, (WIDTH, HEIGHT))
+            game.screen.blit(scaled_video, (0, 0))
         else:
             game.screen.fill(BLACK)
 
-        # 2. Затемнение (делаем чуть темнее справа под кнопками)
+        # Затемнение
         overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         overlay.fill((0, 0, 0, 100))
         game.screen.blit(overlay, (0, 0))
 
-        # 3. Заголовок (справа над кнопками)
+        # Заголовок и кнопки
         title = game.font_large.render("CASTLE SURVIVAL", True, GOLD)
         title_x = center_x + (btn_w // 2) - (title.get_width() // 2)
         game.screen.blit(title, (title_x, start_y - 100))
 
-        # 4. Кнопки
         mouse_pos = pygame.mouse.get_pos()
         draw_btn(new_rect, "НОВАЯ ИГРА", new_rect.collidepoint(mouse_pos))
         draw_btn(load_rect, "ЗАГРУЗИТЬ ИГРУ", load_rect.collidepoint(mouse_pos))
@@ -104,7 +130,7 @@ def show_main_menu(game):
 
         pygame.display.flip()
 
-        # 5. События
+        # События
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 _stop_video_safely(video_player)
@@ -150,7 +176,6 @@ def show_main_menu(game):
                         if загруженный_игрок:
                             _stop_video_safely(video_player)
                             game.music.остановить_музыку()
-
                             game.игрок.update(загруженный_игрок)
                             game.текущая_локация = загруженная_локация
                             game.chest_inventory = chest_inventory
@@ -169,17 +194,11 @@ def show_main_menu(game):
                             return True
                     continue
 
-
-
                 elif logout_rect.collidepoint(mouse_pos):
                     print("🔓 ВЫЙТИ ИЗ АККАУНТА")
                     if show_exit_confirmation(game):
-                        if video_player:
-                            video_player.close()
-                        # Останавливаем музыку меню
+                        _stop_video_safely(video_player)
                         game.music.остановить_музыку()
-                        print("🔇 Музыка остановлена перед выходом из аккаунта")
-                        # Безопасная проверка: если api вообще есть
                         if hasattr(game, 'api') and game.api is not None:
                             try:
                                 if hasattr(game.api, 'token_file') and os.path.exists(game.api.token_file):
