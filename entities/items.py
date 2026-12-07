@@ -213,29 +213,21 @@ ITEMS_WITH_ICONS = {
     "тина": "assets/items/slime.png",
     "клык вурдалака": "assets/items/vampire_fang.png",
     "чешуя": "assets/items/scale.png",
+    "королевский герб": "assets/items/royal_crest.png",
+    "жемчужина": "assets/items/pearl.png",
+    "ржавый меч": "assets/items/rusty_sword.png",
+    "посох": "assets/items/staff.png",
+    "магический посох": "assets/items/magic_staff.png",
+    "амулет вампира": "assets/items/vampire_amulet.png",
+    "серебряная монета": "assets/items/silver_coin.png",
+    "ржавый ключ": "assets/items/rusty_key.png",
+    "масло": "assets/items/oil.png",
 }
 
 # ===== СПИСОК ПРЕДМЕТОВ, КОТОРЫЕ НУЖНО НАРИСОВАТЬ =====
 ITEMS_NEED_ICONS = {
-    "королевский герб": "assets/items/royal_crest.png",
-    "жемчужина": "assets/items/pearl.png",
-    "ржавый металл": "assets/items/rusty_metal.png",
-    "яйцо": "assets/items/egg.png",
-    "мука": "assets/items/flour.png",
-    "трава": "assets/items/grass.png",
     "вода": "assets/items/water.png",
-    "призрачная пыль": "assets/items/ghost_dust.png",
-    "шкура": "assets/items/hide.png",
-    "кровь пиявки": "assets/items/leech_blood.png",
-    "ржавый меч": "assets/items/rusty_sword.png",
     "ржавый топор": "assets/items/rusty_axe.png",
-    "посох": "assets/items/staff.png",
-    "магический посох": "assets/items/magic_staff.png",
-    "призрачный тесак": "assets/items/ghost_cleaver.png",
-    "амулет вампира": "assets/items/vampire_amulet.png",
-    "масло": "assets/items/oil.png",
-    "серебряная монета": "assets/items/silver_coin.png",
-    "ржавый ключ": "assets/items/rusty_key.png",
 }
 
 
