@@ -82,6 +82,12 @@ EMOJI_FONT_PATH = "C:/Windows/Fonts/seguiemj.ttf"
 pygame.init()
 pygame.mixer.init()
 
+try:
+    icon = pygame.image.load("assets/icon.png") # или assets/icon.ico
+    pygame.display.set_icon(icon)
+except Exception as e:
+    print(f"⚠️ Не удалось загрузить иконку окна: {e}")
+
 # ===== СОЗДАЁМ ШРИФТЫ =====
 fonts = get_fonts()
 font_tiny = fonts["tiny"]
