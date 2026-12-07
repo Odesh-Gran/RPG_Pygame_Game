@@ -1,6 +1,7 @@
 import pygame
 import os
 import subprocess
+import ctypes
 from pyvidplayer2 import Video, VideoPlayer
 from config import WIDTH, HEIGHT, GOLD, BLACK, WHITE, BLOOD_RED, FPS
 from loaders import save_manager as сохранение
@@ -97,18 +98,37 @@ def show_main_menu(game):
                                  rect.centery - label.get_height() // 2))
 
     menu_active = True
+    user32 = ctypes.windll.user32
+    music_paused = False  # Флаг для паузы музыки в меню
 
     while menu_active:
+        # ===== ПРОВЕРКА АКТИВНОСТИ ОКНА =====
+        active_window = user32.GetForegroundWindow()
+        game_window = pygame.display.get_wm_info().get('window', 0)
+        is_window_active = (active_window == game_window)
+
+        # ===== ПАУЗА МУЗЫКИ =====
+        if not is_window_active:
+            if not music_paused:
+                pygame.mixer.music.pause()
+                music_paused = True
+        else:
+            if music_paused:
+                pygame.mixer.music.unpause()
+                music_paused = False
+
         # ===== ОТРИСОВКА ВИДЕО =====
         if video_player:
-            video_player.update()
-
-            # 1. Рисуем видео в оригинальном размере на нашу поверхность
-            video_player.draw(video_surf)
-
-            # 2. Принудительно растягиваем квадрат на весь экран
-            scaled_video = pygame.transform.scale(video_surf, (WIDTH, HEIGHT))
-            game.screen.blit(scaled_video, (0, 0))
+            if is_window_active:
+                # Окно активно — обновляем и рисуем видео
+                video_player.update()
+                video_player.draw(video_surf)
+                scaled_video = pygame.transform.scale(video_surf, (WIDTH, HEIGHT))
+                game.screen.blit(scaled_video, (0, 0))
+            else:
+                # Окно свернуто — не обновляем видео (оно замирает)
+                scaled_video = pygame.transform.scale(video_surf, (WIDTH, HEIGHT))
+                game.screen.blit(scaled_video, (0, 0))
         else:
             game.screen.fill(BLACK)
 
@@ -141,6 +161,7 @@ def show_main_menu(game):
                     print("🆕 НАЧАТЬ НОВУЮ ИГРУ")
                     _stop_video_safely(video_player)
                     game.music.остановить_музыку()
+                    pygame.mixer.stop()
 
                     game.игрок = создать_нового_игрока()
                     game.inventory = InventorySystem(game.игрок, game.item_icons)
@@ -176,6 +197,7 @@ def show_main_menu(game):
                         if загруженный_игрок:
                             _stop_video_safely(video_player)
                             game.music.остановить_музыку()
+                            pygame.mixer.stop()
                             game.игрок.update(загруженный_игрок)
                             game.текущая_локация = загруженная_локация
                             game.chest_inventory = chest_inventory
@@ -199,6 +221,7 @@ def show_main_menu(game):
                     if show_exit_confirmation(game):
                         _stop_video_safely(video_player)
                         game.music.остановить_музыку()
+                        pygame.mixer.stop()
                         if hasattr(game, 'api') and game.api is not None:
                             try:
                                 if hasattr(game.api, 'token_file') and os.path.exists(game.api.token_file):
@@ -212,6 +235,8 @@ def show_main_menu(game):
                     print("🚪 ВЫХОД ИЗ ИГРЫ")
                     if show_exit_confirmation(game):
                         _stop_video_safely(video_player)
+                        game.music.остановить_музыку()
+                        pygame.mixer.stop()
                         return None
 
         game.clock.tick(FPS)

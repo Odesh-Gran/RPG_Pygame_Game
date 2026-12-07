@@ -749,6 +749,10 @@ class Game:
 
         предыдущий_день = время.получить_день()
 
+        # Импортируем ctypes для проверки активного окна
+        import ctypes
+        user32 = ctypes.windll.user32
+
         while self.игра_активна:
 
             # ============================================================
@@ -757,6 +761,26 @@ class Game:
             if self.игрок["здоровье"] <= 0:
                 self.игрок_умер()
                 continue
+
+            # ============================================================
+            # 1.5. ПРОВЕРКА АКТИВНОСТИ ОКНА (САМЫЙ НАДЕЖНЫЙ СПОСОБ)
+            # ============================================================
+            # Получаем ID активного окна в Windows
+            active_window = user32.GetForegroundWindow()
+            # Получаем ID окна нашей игры
+            game_window = pygame.display.get_wm_info().get('window', 0)
+
+            # Если активное окно не наше — ставим музыку на паузу
+            if active_window != game_window:
+                if not getattr(self, '_music_paused', False):
+                    pygame.mixer.music.pause()
+                    self._music_paused = True
+            else:
+                # Если вернулись в игру — снимаем с паузы
+                if getattr(self, '_music_paused', False):
+                    pygame.mixer.music.unpause()
+                    self._music_paused = False
+            # ============================================================
 
             # ============================================================
             # 2. ОБРАБОТКА СОБЫТИЙ
@@ -776,6 +800,7 @@ class Game:
                 elif event.type == pygame.MOUSEBUTTONDOWN:
                     if event.button == 1:
                         mouse_pos = pygame.mouse.get_pos()
+                        # ... (дальше ваш код обработки кликов) ...
 
                         # Режим "игра"
                         if self.режим == "игра":
