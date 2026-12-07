@@ -1,4 +1,6 @@
 import os
+import math
+import random
 from config import *
 from entities import items as предметы
 from ui.widgets import draw_health_bar, draw_mana_bar, разбить_текст_на_строки
@@ -94,13 +96,23 @@ def _draw_player_card(game):
     # Спрайт
     sprite_y = card_y + 55
     sprite_x = card_x + card_w // 2 - game.player_size // 2
+
+    # === АНИМАЦИЯ ИГРОКА ===
+    offset_x, offset_y, angle = 0, 0, 0
+    if getattr(game, 'player_attack_timer', 0) > 0:
+        progress = 1 - (game.player_attack_timer / 15.0)
+        offset_x = int(40 * math.sin(progress * math.pi))
+        angle = 15 * math.sin(progress * math.pi)
+        game.player_attack_timer -= 1
+    if getattr(game, 'player_hit_timer', 0) > 0:
+        offset_x += random.randint(-5, 5)
+        game.player_hit_timer -= 1
+
     if game.player_sprite:
-        game.screen.blit(game.player_sprite, (sprite_x, sprite_y))
-    else:
-        pygame.draw.rect(game.screen, (30, 30, 50), (sprite_x, sprite_y, game.player_size, game.player_size),
-                         border_radius=8)
-        pygame.draw.rect(game.screen, GOLD, (sprite_x, sprite_y, game.player_size, game.player_size), 2,
-                         border_radius=8)
+        rotated = pygame.transform.rotozoom(game.player_sprite, angle, 1.0)
+        rect = rotated.get_rect(center=(sprite_x + game.player_size // 2 + offset_x,
+                                        sprite_y + game.player_size // 2 + offset_y))
+        game.screen.blit(rotated, rect)
 
     # HP / MP
     hp_y = sprite_y + game.player_size + 15
@@ -153,13 +165,23 @@ def _draw_enemy_card(game):
     # Спрайт
     sprite_y = card_y + 55
     sprite_x = card_x + card_w // 2 - game.enemy_size // 2
+
+    # === АНИМАЦИЯ ВРАГА ===
+    offset_x, offset_y, angle = 0, 0, 0
+    if getattr(game, 'enemy_attack_timer', 0) > 0:
+        progress = 1 - (game.enemy_attack_timer / 15.0)
+        offset_x = -int(40 * math.sin(progress * math.pi))  # Летит влево
+        angle = -15 * math.sin(progress * math.pi)  # Наклон влево
+        game.enemy_attack_timer -= 1
+    if getattr(game, 'enemy_hit_timer', 0) > 0:
+        offset_x += random.randint(-5, 5)
+        game.enemy_hit_timer -= 1
+
     if game.enemy_sprite:
-        game.screen.blit(game.enemy_sprite, (sprite_x, sprite_y))
-    else:
-        pygame.draw.rect(game.screen, (40, 20, 25), (sprite_x, sprite_y, game.enemy_size, game.enemy_size),
-                         border_radius=8)
-        pygame.draw.rect(game.screen, BLOOD_RED, (sprite_x, sprite_y, game.enemy_size, game.enemy_size), 2,
-                         border_radius=8)
+        rotated = pygame.transform.rotozoom(game.enemy_sprite, angle, 1.0)
+        rect = rotated.get_rect(center=(sprite_x + game.enemy_size // 2 + offset_x,
+                                        sprite_y + game.enemy_size // 2 + offset_y))
+        game.screen.blit(rotated, rect)
 
     # HP
     hp_y = sprite_y + game.enemy_size + 15
