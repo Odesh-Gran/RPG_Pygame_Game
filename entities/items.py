@@ -228,6 +228,8 @@ ITEMS_WITH_ICONS = {
 ITEMS_NEED_ICONS = {
     "вода": "assets/items/water.png",
     "ржавый топор": "assets/items/rusty_axe.png",
+    "бутылка воды": "assets/items/bottle_water.png", # <-- НУЖНА НОВАЯ ИКОНКА
+    "грязная вода": "assets/items/dirty_water.png",  # <-- НУЖНА НОВАЯ ИКОНКА
 }
 
 
