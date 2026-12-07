@@ -2,6 +2,8 @@
 import sys
 import os
 
+from systems.sound_manager import SoundManager
+
 # ===== ФИКС ДЛЯ PYINSTALLER =====
 if getattr(sys, 'frozen', False):
     # Если игра запущена как .exe, меняем рабочую директорию на временную папку с ассетами
@@ -298,6 +300,13 @@ class Game:
         self.показывать_квесты = True
         self.квесты_позиция_x = WIDTH - 340
         self.квесты_позиция_y = 80
+
+        self.sound = SoundManager()
+        self.sound.load("hit", "assets/sounds/combat/hit.wav")
+        self.sound.load("crit", "assets/sounds/combat/crit.wav")
+        self.sound.load("miss", "assets/sounds/combat/miss.wav")
+        self.sound.load("die", "assets/sounds/combat/die.wav")
+        self.sound.load("hurt", "assets/sounds/combat/hurt.wav")
 
     def start_transition(self, new_location):
         """Начинает анимацию перехода к новой локации"""
@@ -894,6 +903,8 @@ class Game:
                 draw_skills_menu(self)
 
             elif self.режим == "бой":
+                from systems.battle_system import update_battle_animations
+                update_battle_animations(self)  # <-- ОБНОВЛЯЕМ АНИМАЦИИ
                 draw_battle(self)
                 draw_battle_start_animation(self)
 
