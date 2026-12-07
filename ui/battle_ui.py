@@ -114,14 +114,26 @@ def _draw_player_card(game):
     # Экипировка
     eq_y = mp_y + 30
     if game.игрок.get('оружие'):
-        w = game.font_small.render(f"Оружие: {game.игрок['оружие']}", True, BLOOD_RED)
+        weapon_data = предметы.предметы.get(game.игрок['оружие'], {})
+        weapon_dmg = weapon_data.get("урон", 0)
+
+        if weapon_dmg > 0:
+            w = game.font_small.render(f"Оружие: {game.игрок['оружие']} (+{weapon_dmg})", True, BLOOD_RED)
+        else:
+            w = game.font_small.render(f"Оружие: {game.игрок['оружие']}", True, BLOOD_RED)
+
         game.screen.blit(w, (card_x + 25, eq_y))
         eq_y += 22
 
     if game.игрок.get("броня") and isinstance(game.игрок["броня"], str):
         armor_data = предметы.предметы.get(game.игрок["броня"], {})
         armor_def = armor_data.get("защита", 0)
-        a = game.font_small.render(f"Броня: {game.игрок['броня']} (+{armor_def})", True, HEALTH_GREEN)
+
+        if armor_def > 0:
+            a = game.font_small.render(f"Броня: {game.игрок['броня']} (+{armor_def})", True, HEALTH_GREEN)
+        else:
+            a = game.font_small.render(f"Броня: {game.игрок['броня']}", True, HEALTH_GREEN)
+
         game.screen.blit(a, (card_x + 25, eq_y))
 
 

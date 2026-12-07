@@ -9,7 +9,7 @@ def draw_item_tooltip(game, item_name, x, y):
     item_data = предметы.предметы.get(item_name, {})
 
     info_lines = []
-    info_lines.append((f"=== {item_name} ===", GOLD))
+    info_lines.append(("TITLE", item_name))
 
     item_type = item_data.get("тип", "неизвестно")
     info_lines.append((f"Тип: {item_type}", WHITE))
@@ -27,14 +27,28 @@ def draw_item_tooltip(game, item_name, x, y):
         защита = item_data.get("защита", 0)
         info_lines.append((f"Защита: +{защита}", HEALTH_GREEN))
 
+
+
     elif item_type == "еда":
-        лечение = item_data.get("здоровье", 5)
+        лечение = item_data.get("здоровье", 0)
+        сытость = item_data.get("сытость", 0)
+        жажда = item_data.get("жажда", 0)
         кулинария_бонус = game.игрок.get("кулинария", 0)
-        итоговое_лечение = лечение + кулинария_бонус
-        info_lines.append((f"Восстанавливает: {лечение} HP", HEALTH_GREEN))
-        if кулинария_бонус > 0:
-            info_lines.append((f"Бонус кулинарии: +{кулинария_бонус} HP", GOLD))
-            info_lines.append((f"Итого: +{итоговое_лечение} HP", HEALTH_GREEN))
+        if лечение > 0:
+            итоговое_лечение = лечение + кулинария_бонус
+            if кулинария_бонус > 0:
+                # Формула в одну строку
+                info_lines.append(
+                    (f"HP: {лечение} (база) + {кулинария_бонус} (кулинария) = {итоговое_лечение}", HEALTH_GREEN))
+            else:
+
+                info_lines.append((f"Восстанавливает: {лечение} HP", HEALTH_GREEN))
+        elif лечение < 0:
+            info_lines.append((f"Наносит урон: {abs(лечение)} HP", HEALTH_RED))
+        if сытость > 0:
+            info_lines.append((f"Утоляет голод: +{сытость}", (200, 180, 150)))
+        if жажда > 0:
+            info_lines.append((f"Утоляет жажду: +{жажда}", (100, 200, 255)))
 
     elif item_type == "книга":
         навык = item_data.get("навык", "кулинария")
@@ -113,9 +127,25 @@ def draw_item_tooltip(game, item_name, x, y):
     # ===== ТЕКСТ =====
     text_y = tooltip_y + padding
     for line, color in info_lines:
-        text_surface = game.font_small.render(line, True, color)
-        game.screen.blit(text_surface, (tooltip_x + padding, text_y))
-        text_y += line_height
+        if line == "TITLE":
+            # --- ОТРИСОВКА ЗАГОЛОВКА С ПОДЧЁРКИВАНИЕМ ---
+            # 1. Рисуем название по центру (color здесь — это название предмета)
+            text_surface = game.font_small.render(color, True, GOLD)
+            text_rect = text_surface.get_rect(center=(tooltip_x + tooltip_width // 2, text_y + line_height // 2))
+            game.screen.blit(text_surface, text_rect)
+
+            # 2. Рисуем линию подчёркивания под текстом
+            line_y = text_rect.bottom + 2
+            pygame.draw.line(game.screen, GOLD,
+                             (tooltip_x + padding, line_y),
+                             (tooltip_x + tooltip_width - padding, line_y), 2)
+
+            text_y += line_height + 4  # Чуть больше отступа после заголовка
+        else:
+            # --- ОБЫЧНЫЙ ТЕКСТ ---
+            text_surface = game.font_small.render(line, True, color)
+            game.screen.blit(text_surface, (tooltip_x + padding, text_y))
+            text_y += line_height
 
 
 def draw_health_bar(game, x, y, width, height, current, maximum):
