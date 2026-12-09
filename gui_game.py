@@ -17,6 +17,7 @@ from config import *
 from game_api import GameAPI
 
 
+
 # ===== ИГРОВЫЕ СУЩНОСТИ (entities) =====
 from entities import player as игрок
 from entities.player import потратить_ресурсы, проверить_голод
@@ -680,7 +681,7 @@ class Game:
                 self.add_to_log(сообщение)
 
                 # Проверяем голод/жажду
-                урон, сообщение_голод = игрок.проверить_голод(self.игрок)
+                урон, сообщение_голод = проверить_голод(self.игрок)
                 if урон:
                     self.add_to_log(сообщение_голод)
                     if self.игрок["здоровье"] <= 0:

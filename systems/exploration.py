@@ -47,7 +47,7 @@ def has_line_of_sight(collision_map, x1, y1, x2, y2, step=15):
         try:
             color = collision_map.get_at((check_x, check_y))
             if color[0] < 50 and color[1] < 50 and color[2] < 50:
-                return False  # Стена мешает обзору
+                return False
         except:
             return False
 
@@ -70,6 +70,17 @@ class Mob:
         self.animation_speed = 0.1
         self.animation_timer = random.uniform(0, 6.28)
         self.is_alive = True
+
+        self.map_sprite = None
+        try:
+            from entities import enemies as враги
+            enemy_data = враги.враги.get(enemy_name, {})
+            sprite_path = enemy_data.get("спрайт")
+            if sprite_path:
+                img = pygame.image.load(sprite_path).convert_alpha()
+                self.map_sprite = pygame.transform.scale(img, (40, 40))
+        except Exception:
+            pass
 
     def is_wall(self, x, y):
         if not self.collision_map: return False
@@ -107,13 +118,17 @@ class Mob:
         view_w, view_h = screen.get_size()
 
         if -self.size <= screen_x <= view_w + self.size and -self.size <= screen_y <= view_h + self.size:
-            pygame.draw.rect(screen, COLOR_MOB, (screen_x - self.size // 2, screen_y - self.size // 2, self.size, self.size))
-            pygame.draw.rect(screen, COLOR_MOB_BORDER, (screen_x - self.size // 2, screen_y - self.size // 2, self.size, self.size), 2)
-            eye_size = 6
-            pygame.draw.circle(screen, (255, 255, 255), (screen_x - 8, screen_y - 8), eye_size)
-            pygame.draw.circle(screen, (255, 255, 255), (screen_x + 8, screen_y - 8), eye_size)
-            pygame.draw.circle(screen, (0, 0, 0), (screen_x - 8, screen_y - 8), eye_size // 2)
-            pygame.draw.circle(screen, (0, 0, 0), (screen_x + 8, screen_y - 8), eye_size // 2)
+            if self.map_sprite:
+                rect = self.map_sprite.get_rect(center=(screen_x, screen_y))
+                screen.blit(self.map_sprite, rect)
+            else:
+                pygame.draw.rect(screen, COLOR_MOB, (screen_x - self.size // 2, screen_y - self.size // 2, self.size, self.size))
+                pygame.draw.rect(screen, COLOR_MOB_BORDER, (screen_x - self.size // 2, screen_y - self.size // 2, self.size, self.size), 2)
+                eye_size = 6
+                pygame.draw.circle(screen, (255, 255, 255), (screen_x - 8, screen_y - 8), eye_size)
+                pygame.draw.circle(screen, (255, 255, 255), (screen_x + 8, screen_y - 8), eye_size)
+                pygame.draw.circle(screen, (0, 0, 0), (screen_x - 8, screen_y - 8), eye_size // 2)
+                pygame.draw.circle(screen, (0, 0, 0), (screen_x + 8, screen_y - 8), eye_size // 2)
 
 
 class Boss:
@@ -131,6 +146,17 @@ class Boss:
         self.animation_speed = 0.08
         self.animation_timer = random.uniform(0, 6.28)
         self.defeated = False
+
+        self.map_sprite = None
+        try:
+            from entities import enemies as враги
+            enemy_data = враги.враги.get(boss_name, {})
+            sprite_path = enemy_data.get("спрайт")
+            if sprite_path:
+                img = pygame.image.load(sprite_path).convert_alpha()
+                self.map_sprite = pygame.transform.scale(img, (64, 64))
+        except Exception:
+            pass
 
     def is_wall(self, x, y):
         if not self.collision_map: return False
@@ -169,15 +195,19 @@ class Boss:
         view_w, view_h = screen.get_size()
 
         if -self.size <= screen_x <= view_w + self.size and -self.size <= screen_y <= view_h + self.size:
-            pygame.draw.rect(screen, COLOR_BOSS, (screen_x - self.size // 2, screen_y - self.size // 2, self.size, self.size))
-            pygame.draw.rect(screen, COLOR_BOSS_BORDER, (screen_x - self.size // 2, screen_y - self.size // 2, self.size, self.size), 3)
-            crown_points = [(screen_x, screen_y - self.size // 2 - 10), (screen_x - 15, screen_y - self.size // 2), (screen_x + 15, screen_y - self.size // 2)]
-            pygame.draw.polygon(screen, (255, 200, 50), crown_points)
-            eye_size = 10
-            pygame.draw.circle(screen, (255, 255, 255), (screen_x - 12, screen_y - 12), eye_size)
-            pygame.draw.circle(screen, (255, 255, 255), (screen_x + 12, screen_y - 12), eye_size)
-            pygame.draw.circle(screen, (0, 0, 0), (screen_x - 12, screen_y - 12), eye_size // 2)
-            pygame.draw.circle(screen, (0, 0, 0), (screen_x + 12, screen_y - 12), eye_size // 2)
+            if self.map_sprite:
+                rect = self.map_sprite.get_rect(center=(screen_x, screen_y))
+                screen.blit(self.map_sprite, rect)
+            else:
+                pygame.draw.rect(screen, COLOR_BOSS, (screen_x - self.size // 2, screen_y - self.size // 2, self.size, self.size))
+                pygame.draw.rect(screen, COLOR_BOSS_BORDER, (screen_x - self.size // 2, screen_y - self.size // 2, self.size, self.size), 3)
+                crown_points = [(screen_x, screen_y - self.size // 2 - 10), (screen_x - 15, screen_y - self.size // 2), (screen_x + 15, screen_y - self.size // 2)]
+                pygame.draw.polygon(screen, (255, 200, 50), crown_points)
+                eye_size = 10
+                pygame.draw.circle(screen, (255, 255, 255), (screen_x - 12, screen_y - 12), eye_size)
+                pygame.draw.circle(screen, (255, 255, 255), (screen_x + 12, screen_y - 12), eye_size)
+                pygame.draw.circle(screen, (0, 0, 0), (screen_x - 12, screen_y - 12), eye_size // 2)
+                pygame.draw.circle(screen, (0, 0, 0), (screen_x + 12, screen_y - 12), eye_size // 2)
 
             font = pygame.font.Font(None, 16)
             name_text = font.render(self.boss_name.replace('_', ' '), True, (255, 200, 50))
@@ -243,6 +273,7 @@ class ExplorationZone:
         self.camera_x = 0
         self.camera_y = 0
         self.in_battle = False
+        # ❌ УБРАН encounter_cooldown
 
         self.player_animation_offset = 0
         self.player_animation_timer = 0
@@ -312,6 +343,7 @@ class ExplorationZone:
             self.player_y = self.start_y + (self.target_y - self.start_y) * t
 
     def move_enemy_towards_player(self, enemy):
+        """Двигает моба к игроку. Моб может встать на клетку игрока — тогда начнётся бой."""
         aggro_range = getattr(enemy, 'aggro_range', 8)
         enemy_tile = enemy.get_tile()
         player_tile = self.get_player_tile()
@@ -319,13 +351,18 @@ class ExplorationZone:
         dx_cells = abs(enemy_tile[0] - player_tile[0])
         dy_cells = abs(enemy_tile[1] - player_tile[1])
 
+        # Если моб уже на клетке игрока — не двигаем (бой начнётся в check_encounters)
+        if dx_cells == 0 and dy_cells == 0:
+            return False
+
         if dx_cells > aggro_range or dy_cells > aggro_range:
             return False
 
         if not has_line_of_sight(self.collision_map, enemy.x, enemy.y, self.player_x, self.player_y):
             return False
 
-        if isinstance(enemy, Boss) and enemy.defeated: return False
+        if isinstance(enemy, Boss) and enemy.defeated:
+            return False
 
         dx = 0
         dy = 0
@@ -339,25 +376,38 @@ class ExplorationZone:
             new_tile_y = enemy_tile[1] + dy
             test_pixel_x = new_tile_x * self.tile_size + self.tile_size // 2
             test_pixel_y = new_tile_y * self.tile_size + self.tile_size // 2
-            if self.is_wall(test_pixel_x, test_pixel_y): return False
+            if self.is_wall(test_pixel_x, test_pixel_y):
+                return False
+
+            # ❌ УБРАНА ПРОВЕРКА: if (new_tile_x, new_tile_y) == player_tile: return False
 
             for other in self.mobs:
-                if other != enemy and other.is_alive and other.get_tile() == (new_tile_x, new_tile_y): return False
+                if other != enemy and other.is_alive and other.get_tile() == (new_tile_x, new_tile_y):
+                    return False
+
             for other in self.bosses:
-                if other != enemy and not other.defeated and other.get_tile() == (new_tile_x, new_tile_y): return False
+                if other != enemy and not other.defeated and other.get_tile() == (new_tile_x, new_tile_y):
+                    return False
+
+            if dx_cells <= 3 and dy_cells <= 3:
+                print(
+                    f"🚶 {enemy.enemy_name} двигается с ({enemy_tile[0]}, {enemy_tile[1]}) на ({new_tile_x}, {new_tile_y})")
 
             enemy.move_to_tile(new_tile_x, new_tile_y)
             return True
         return False
 
     def update_enemies_turn(self):
-        if self.is_player_turn or self.is_moving: return
+        if self.is_player_turn or self.is_moving:
+            return
         if self.enemies_moved:
             self.is_player_turn = True
             self.enemies_moved = False
             return
 
-        # Собираем всех врагов (проверка на агро и стены будет внутри move_enemy_towards_player)
+        if self.in_battle:
+            return
+
         for boss in self.bosses:
             if not boss.defeated:
                 self.move_enemy_towards_player(boss)
@@ -377,7 +427,9 @@ class ExplorationZone:
             boss.update_animation()
 
     def update(self, keys):
-        if self.in_battle: return
+        if self.in_battle:
+            return
+
         self.update_animations()
         self.update_movement()
 
@@ -394,7 +446,6 @@ class ExplorationZone:
         if not self.is_moving and not self.is_player_turn:
             self.update_enemies_turn()
 
-        # ===== ОБНОВЛЕНИЕ КАМЕРЫ С ОГРАНИЧЕНИЕМ =====
         view_w, view_h = pygame.display.get_surface().get_size()
 
         target_cam_x = self.player_x - view_w // 2
@@ -411,11 +462,19 @@ class ExplorationZone:
             self.camera_y = (self.height - view_h) // 2
 
     def check_encounters(self):
-        player_rect = pygame.Rect(self.player_x - self.player_size // 2, self.player_y - self.player_size // 2, self.player_size, self.player_size)
+        if self.in_battle:
+            return None
+
+        player_tile = self.get_player_tile()
+
         for mob in self.mobs:
-            if mob.is_alive and mob.check_collision(player_rect): return ("mob", mob.enemy_name, mob.level)
+            if mob.is_alive and mob.get_tile() == player_tile:
+                return ("mob", mob)
+
         for boss in self.bosses:
-            if not boss.defeated and boss.check_collision(player_rect): return ("boss", boss.boss_name, 1)
+            if not boss.defeated and boss.get_tile() == player_tile:
+                return ("boss", boss)
+
         return None
 
     def add_mob(self, mob): self.mobs.append(mob)
@@ -499,6 +558,55 @@ class ExplorationZone:
         pygame.draw.circle(screen, (100, 150, 255), (px, py), 4)
         pygame.draw.circle(screen, (255, 255, 255), (px, py), 4, 1)
 
+    def _is_tile_free(self, tile_x, tile_y):
+        """Проверяет, свободна ли клетка (нет стен и других мобов в радиусе 5, эвклидово расстояние)."""
+        max_tile_x = self.width // self.tile_size
+        max_tile_y = self.height // self.tile_size
+        if tile_x < 0 or tile_x >= max_tile_x or tile_y < 0 or tile_y >= max_tile_y:
+            return False
+
+        pixel_x = tile_x * self.tile_size + self.tile_size // 2
+        pixel_y = tile_y * self.tile_size + self.tile_size // 2
+        if self.is_wall(pixel_x, pixel_y):
+            return False
+
+        for mob in self.mobs:
+            if mob.is_alive:
+                mx, my = mob.get_tile()
+                if math.hypot(mx - tile_x, my - tile_y) < 5:
+                    return False
+
+        for boss in self.bosses:
+            if not boss.defeated:
+                bx, by = boss.get_tile()
+                if math.hypot(bx - tile_x, by - tile_y) < 5:
+                    return False
+
+        px, py = self.get_player_tile()
+        if math.hypot(px - tile_x, py - tile_y) < 5:
+            return False
+
+        return True
+
+    def _find_free_tile_near(self, start_tile_x, start_tile_y):
+        """Ищет свободную клетку рядом с указанной (по спирали, радиус до 50)."""
+        if self._is_tile_free(start_tile_x, start_tile_y):
+            return start_tile_x, start_tile_y
+
+        for radius in range(1, 50):
+            for dx in range(-radius, radius + 1):
+                for dy in range(-radius, radius + 1):
+                    if abs(dx) != radius and abs(dy) != radius:
+                        continue
+
+                    test_x = start_tile_x + dx
+                    test_y = start_tile_y + dy
+
+                    if self._is_tile_free(test_x, test_y):
+                        return test_x, test_y
+
+        return start_tile_x, start_tile_y
+
     def load_enemies_from_map(self, dungeon_type="forest"):
         if not self.collision_map: return
         print(f"\n👾 ЗАГРУЗКА ВРАГОВ ДЛЯ {dungeon_type.upper()}")
@@ -512,36 +620,59 @@ class ExplorationZone:
             }
         else:
             color_enemies = {
-                (255, 255, 0): {"enemies": ["лесной_гоблин", "лесной_гоблин", "лесной_волк", "лесная_фея"], "level_range": (1, 2), "type": "normal"},
-                (255, 165, 0): {"enemies": ["лесной_волк", "лесной_волк", "древний_энт", "лесной_тролль"], "level_range": (3, 4), "type": "medium"},
-                (255, 0, 0): {"enemies": ["древний_энт", "лесной_тролль", "лесной_тролль"], "level_range": (5, 6), "type": "elite"},
+                (255, 255, 0): {"enemies": ["лесной_гоблин", "лесной_гоблин", "лесной_волк", "лесная_фея"],
+                                "level_range": (1, 2), "type": "normal"},
+                (255, 165, 0): {"enemies": ["лесной_волк", "лесной_волк", "древний_энт", "лесной_тролль"],
+                                "level_range": (3, 4), "type": "medium"},
+                (255, 0, 0): {"enemies": ["древний_энт", "лесной_тролль", "лесной_тролль"], "level_range": (5, 6),
+                              "type": "elite"},
                 (128, 0, 128): {"enemies": ["лесной_король"], "level_range": (7, 7), "type": "boss"},
             }
 
         enemy_count, boss_count = 0, 0
-        processed_positions = set()
+        occupied_tiles = set()
 
         for y in range(0, self.height, 5):
             for x in range(0, self.width, 5):
                 try:
                     color = self.collision_map.get_at((x, y))
                     r, g, b = color[0], color[1], color[2]
-                    if (r < 30 and g < 30 and b < 30) or (r > 220 and g > 220 and b > 220): continue
+
+                    if (r < 30 and g < 30 and b < 30) or (r > 220 and g > 220 and b > 220):
+                        continue
+
                     for target_color, data in color_enemies.items():
-                        if (abs(r - target_color[0]) < 60 and abs(g - target_color[1]) < 60 and abs(b - target_color[2]) < 60):
-                            cell_x = (x // self.tile_size) * self.tile_size + self.tile_size // 2
-                            cell_y = (y // self.tile_size) * self.tile_size + self.tile_size // 2
-                            pos_key = (cell_x // self.tile_size, cell_y // self.tile_size)
-                            if pos_key in processed_positions: break
-                            processed_positions.add(pos_key)
+                        if (abs(r - target_color[0]) < 60 and
+                                abs(g - target_color[1]) < 60 and
+                                abs(b - target_color[2]) < 60):
+
+                            tile_x = x // self.tile_size
+                            tile_y = y // self.tile_size
+
+                            if (tile_x, tile_y) in occupied_tiles:
+                                break
+
+                            pixel_x = tile_x * self.tile_size + self.tile_size // 2
+                            pixel_y = tile_y * self.tile_size + self.tile_size // 2
+                            if self.is_wall(pixel_x, pixel_y):
+                                break
+
+                            occupied_tiles.add((tile_x, tile_y))
+
                             if data["type"] == "boss":
-                                self.add_boss(Boss(cell_x, cell_y, data["enemies"][0], self.collision_map))
+                                self.add_boss(Boss(pixel_x, pixel_y, data["enemies"][0], self.collision_map))
                                 boss_count += 1
+                                print(f"👑 Босс {data['enemies'][0]} создан на ({tile_x}, {tile_y})")
                             else:
                                 enemy_name = random.choice(data["enemies"])
                                 level = random.randint(data["level_range"][0], data["level_range"][1])
-                                self.add_mob(Mob(cell_x, cell_y, enemy_name, level, self.collision_map))
+
+                                self.add_mob(Mob(pixel_x, pixel_y, enemy_name, level, self.collision_map))
                                 enemy_count += 1
+                                print(f"👾 Моб {enemy_name} (ур. {level}) создан на ({tile_x}, {tile_y})")
+
                             break
-                except: continue
+                except:
+                    continue
+
         print(f"\n✅ ЗАГРУЗКА ЗАВЕРШЕНА! Мобов: {enemy_count}, Боссов: {boss_count}")
