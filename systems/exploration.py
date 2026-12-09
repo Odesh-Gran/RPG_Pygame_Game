@@ -7,6 +7,7 @@ import pygame
 import random
 import math
 import os
+from collections import deque
 
 # Константы для исследования
 EXPLORE_WIDTH = 2016
@@ -273,10 +274,33 @@ class ExplorationZone:
         self.camera_x = 0
         self.camera_y = 0
         self.in_battle = False
-        # ❌ УБРАН encounter_cooldown
+
+        # ===== МАРКЕРЫ =====
+        self.chest_pos = None
+        self.exit_pos = None
+        if self.collision_map:
+            self.chest_pos = self._find_marker_pos((0, 255, 255))  # голубой = сундук
+            self.exit_pos = self._find_marker_pos((255, 0, 128))     # розовый = выход
 
         self.player_animation_offset = 0
         self.player_animation_timer = 0
+
+    def _find_marker_pos(self, color, tolerance=30):
+        """Ищет координаты маркера по цвету на карте коллизий."""
+        if not self.collision_map:
+            return None
+
+        for y in range(self.height):
+            for x in range(self.width):
+                try:
+                    c = self.collision_map.get_at((x, y))
+                    if (abs(c[0] - color[0]) < tolerance and
+                        abs(c[1] - color[1]) < tolerance and
+                        abs(c[2] - color[2]) < tolerance):
+                        return (x // self.tile_size, y // self.tile_size)
+                except:
+                    continue
+        return None
 
     def _align_to_grid(self):
         self.player_x = (self.player_x // self.tile_size) * self.tile_size + self.tile_size // 2
@@ -351,7 +375,6 @@ class ExplorationZone:
         dx_cells = abs(enemy_tile[0] - player_tile[0])
         dy_cells = abs(enemy_tile[1] - player_tile[1])
 
-        # Если моб уже на клетке игрока — не двигаем (бой начнётся в check_encounters)
         if dx_cells == 0 and dy_cells == 0:
             return False
 
@@ -364,38 +387,155 @@ class ExplorationZone:
         if isinstance(enemy, Boss) and enemy.defeated:
             return False
 
+        # ===== ДИАГОНАЛЬ =====
         dx = 0
         dy = 0
-        if abs(enemy_tile[0] - player_tile[0]) > abs(enemy_tile[1] - player_tile[1]):
-            dx = 1 if player_tile[0] > enemy_tile[0] else -1 if player_tile[0] < enemy_tile[0] else 0
-        else:
-            dy = 1 if player_tile[1] > enemy_tile[1] else -1 if player_tile[1] < enemy_tile[1] else 0
+        if player_tile[0] > enemy_tile[0]:
+            dx = 1
+        elif player_tile[0] < enemy_tile[0]:
+            dx = -1
 
-        if dx != 0 or dy != 0:
-            new_tile_x = enemy_tile[0] + dx
-            new_tile_y = enemy_tile[1] + dy
+        if player_tile[1] > enemy_tile[1]:
+            dy = 1
+        elif player_tile[1] < enemy_tile[1]:
+            dy = -1
+
+        candidates = []
+        if dx != 0 and dy != 0:
+            candidates.append((dx, dy))
+        if dx != 0:
+            candidates.append((dx, 0))
+        if dy != 0:
+            candidates.append((0, dy))
+
+        for step_x, step_y in candidates:
+            new_tile_x = enemy_tile[0] + step_x
+            new_tile_y = enemy_tile[1] + step_y
+
+            max_tile_x = self.width // self.tile_size
+            max_tile_y = self.height // self.tile_size
+            if new_tile_x < 0 or new_tile_x >= max_tile_x or new_tile_y < 0 or new_tile_y >= max_tile_y:
+                continue
+
             test_pixel_x = new_tile_x * self.tile_size + self.tile_size // 2
             test_pixel_y = new_tile_y * self.tile_size + self.tile_size // 2
             if self.is_wall(test_pixel_x, test_pixel_y):
-                return False
+                continue
 
-            # ❌ УБРАНА ПРОВЕРКА: if (new_tile_x, new_tile_y) == player_tile: return False
+            if step_x != 0 and step_y != 0:
+                side1_pixel_x = (enemy_tile[0] + step_x) * self.tile_size + self.tile_size // 2
+                side1_pixel_y = enemy_tile[1] * self.tile_size + self.tile_size // 2
+                side2_pixel_x = enemy_tile[0] * self.tile_size + self.tile_size // 2
+                side2_pixel_y = (enemy_tile[1] + step_y) * self.tile_size + self.tile_size // 2
+                if self.is_wall(side1_pixel_x, side1_pixel_y) or self.is_wall(side2_pixel_x, side2_pixel_y):
+                    continue
 
-            for other in self.mobs:
-                if other != enemy and other.is_alive and other.get_tile() == (new_tile_x, new_tile_y):
-                    return False
-
-            for other in self.bosses:
-                if other != enemy and not other.defeated and other.get_tile() == (new_tile_x, new_tile_y):
-                    return False
+            if (new_tile_x, new_tile_y) != player_tile:
+                occupied = False
+                for other in self.mobs:
+                    if other != enemy and other.is_alive and other.get_tile() == (new_tile_x, new_tile_y):
+                        occupied = True
+                        break
+                if not occupied:
+                    for other in self.bosses:
+                        if other != enemy and not other.defeated and other.get_tile() == (new_tile_x, new_tile_y):
+                            occupied = True
+                            break
+                if occupied:
+                    continue
 
             if dx_cells <= 3 and dy_cells <= 3:
-                print(
-                    f"🚶 {enemy.enemy_name} двигается с ({enemy_tile[0]}, {enemy_tile[1]}) на ({new_tile_x}, {new_tile_y})")
-
+                enemy_name = getattr(enemy, 'enemy_name', None) or getattr(enemy, 'boss_name', '???')
+                print(f"🚶 {enemy_name} двигается с ({enemy_tile[0]}, {enemy_tile[1]}) на ({new_tile_x}, {new_tile_y})")
             enemy.move_to_tile(new_tile_x, new_tile_y)
             return True
+
+        # ===== BFS =====
+        path = self._find_path(enemy_tile, player_tile)
+        if path:
+            next_tile = path[0]
+            test_pixel_x = next_tile[0] * self.tile_size + self.tile_size // 2
+            test_pixel_y = next_tile[1] * self.tile_size + self.tile_size // 2
+
+            if (next_tile != player_tile):
+                occupied = False
+                for other in self.mobs:
+                    if other != enemy and other.is_alive and other.get_tile() == next_tile:
+                        occupied = True
+                        break
+                if not occupied:
+                    for other in self.bosses:
+                        if other != enemy and not other.defeated and other.get_tile() == next_tile:
+                            occupied = True
+                            break
+                if occupied:
+                    return False
+
+            if not self.is_wall(test_pixel_x, test_pixel_y):
+                if dx_cells <= 3 and dy_cells <= 3:
+                    enemy_name = getattr(enemy, 'enemy_name', None) or getattr(enemy, 'boss_name', '???')
+                    print(
+                        f"🧭 {enemy_name} (BFS) двигается с ({enemy_tile[0]}, {enemy_tile[1]}) на ({next_tile[0]}, {next_tile[1]})")
+                enemy.move_to_tile(next_tile[0], next_tile[1])
+                return True
+
         return False
+
+    def _find_path(self, start, goal):
+        if start == goal:
+            return []
+
+        queue = deque([(start, [])])
+        visited = {start}
+
+        max_tile_x = self.width // self.tile_size
+        max_tile_y = self.height // self.tile_size
+
+        while queue:
+            (x, y), path = queue.popleft()
+
+            for dx, dy in [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]:
+                nx, ny = x + dx, y + dy
+
+                if (nx, ny) in visited:
+                    continue
+                if nx < 0 or nx >= max_tile_x or ny < 0 or ny >= max_tile_y:
+                    continue
+
+                pixel_x = nx * self.tile_size + self.tile_size // 2
+                pixel_y = ny * self.tile_size + self.tile_size // 2
+                if self.is_wall(pixel_x, pixel_y):
+                    continue
+
+                if dx != 0 and dy != 0:
+                    side1_x = (x + dx) * self.tile_size + self.tile_size // 2
+                    side1_y = y * self.tile_size + self.tile_size // 2
+                    side2_x = x * self.tile_size + self.tile_size // 2
+                    side2_y = (y + dy) * self.tile_size + self.tile_size // 2
+                    if self.is_wall(side1_x, side1_y) or self.is_wall(side2_x, side2_y):
+                        continue
+
+                if (nx, ny) != goal:
+                    occupied = False
+                    for mob in self.mobs:
+                        if mob.is_alive and mob.get_tile() == (nx, ny):
+                            occupied = True
+                            break
+                    for boss in self.bosses:
+                        if not boss.defeated and boss.get_tile() == (nx, ny):
+                            occupied = True
+                            break
+                    if occupied:
+                        continue
+
+                new_path = path + [(nx, ny)]
+                if (nx, ny) == goal:
+                    return new_path
+
+                visited.add((nx, ny))
+                queue.append(((nx, ny), new_path))
+
+        return []
 
     def update_enemies_turn(self):
         if self.is_player_turn or self.is_moving:
@@ -467,6 +607,10 @@ class ExplorationZone:
 
         player_tile = self.get_player_tile()
 
+        # ===== ПРОВЕРКА ВЫХОДА =====
+        if self.exit_pos and player_tile == self.exit_pos:
+            return ("exit", None)
+
         for mob in self.mobs:
             if mob.is_alive and mob.get_tile() == player_tile:
                 return ("mob", mob)
@@ -513,6 +657,31 @@ class ExplorationZone:
                             if 0 <= screen_x <= view_w and 0 <= screen_y <= view_h:
                                 pygame.draw.rect(screen, COLOR_WALL, (screen_x, screen_y, 20, 20))
 
+        # ===== МАРКЕРЫ (сундук и выход) =====
+        if self.chest_pos:
+            chest_x = self.chest_pos[0] * self.tile_size + self.tile_size // 2
+            chest_y = self.chest_pos[1] * self.tile_size + self.tile_size // 2
+            screen_x = chest_x - self.camera_x
+            screen_y = chest_y - self.camera_y
+
+            if -50 <= screen_x <= view_w + 50 and -50 <= screen_y <= view_h + 50:
+                pygame.draw.rect(screen, (200, 150, 50), (screen_x - 20, screen_y - 15, 40, 30))
+                pygame.draw.rect(screen, (255, 215, 0), (screen_x - 20, screen_y - 15, 40, 30), 3)
+                pygame.draw.rect(screen, (150, 100, 30), (screen_x - 20, screen_y - 15, 40, 10))
+                pygame.draw.rect(screen, (255, 215, 0), (screen_x - 20, screen_y - 15, 40, 10), 2)
+                pygame.draw.circle(screen, (255, 255, 0), (screen_x, screen_y - 5), 4)
+
+        if self.exit_pos:
+            exit_x = self.exit_pos[0] * self.tile_size + self.tile_size // 2
+            exit_y = self.exit_pos[1] * self.tile_size + self.tile_size // 2
+            screen_x = exit_x - self.camera_x
+            screen_y = exit_y - self.camera_y
+
+            if -50 <= screen_x <= view_w + 50 and -50 <= screen_y <= view_h + 50:
+                pygame.draw.rect(screen, (50, 150, 50), (screen_x - 20, screen_y - 25, 40, 50))
+                pygame.draw.rect(screen, (100, 255, 100), (screen_x - 20, screen_y - 25, 40, 50), 3)
+                pygame.draw.circle(screen, (255, 215, 0), (screen_x + 10, screen_y), 4)
+
         for mob in self.mobs:
             if mob.is_alive: mob.draw(screen, self.camera_x, self.camera_y)
         for boss in self.bosses: boss.draw(screen, self.camera_x, self.camera_y)
@@ -544,6 +713,19 @@ class ExplorationZone:
                     if self.is_wall(x, y):
                         pygame.draw.rect(screen, (40, 40, 50), (minimap_x + x * scale_x, minimap_y + y * scale_y, 3, 3))
 
+        # ===== МАРКЕРЫ НА МИНИКАРТЕ =====
+        if self.chest_pos:
+            cx = int(minimap_x + self.chest_pos[0] * self.tile_size * scale_x)
+            cy = int(minimap_y + self.chest_pos[1] * self.tile_size * scale_y)
+            pygame.draw.circle(screen, (255, 215, 0), (cx, cy), 4)
+            pygame.draw.circle(screen, (0, 0, 0), (cx, cy), 4, 1)
+
+        if self.exit_pos:
+            ex = int(minimap_x + self.exit_pos[0] * self.tile_size * scale_x)
+            ey = int(minimap_y + self.exit_pos[1] * self.tile_size * scale_y)
+            pygame.draw.circle(screen, (0, 255, 0), (ex, ey), 4)
+            pygame.draw.circle(screen, (0, 0, 0), (ex, ey), 4, 1)
+
         for mob in self.mobs:
             if mob.is_alive:
                 pygame.draw.circle(screen, (200, 50, 50), (int(minimap_x + mob.x * scale_x), int(minimap_y + mob.y * scale_y)), 3)
@@ -559,7 +741,6 @@ class ExplorationZone:
         pygame.draw.circle(screen, (255, 255, 255), (px, py), 4, 1)
 
     def _is_tile_free(self, tile_x, tile_y):
-        """Проверяет, свободна ли клетка (нет стен и других мобов в радиусе 5, эвклидово расстояние)."""
         max_tile_x = self.width // self.tile_size
         max_tile_y = self.height // self.tile_size
         if tile_x < 0 or tile_x >= max_tile_x or tile_y < 0 or tile_y >= max_tile_y:
@@ -589,7 +770,6 @@ class ExplorationZone:
         return True
 
     def _find_free_tile_near(self, start_tile_x, start_tile_y):
-        """Ищет свободную клетку рядом с указанной (по спирали, радиус до 50)."""
         if self._is_tile_free(start_tile_x, start_tile_y):
             return start_tile_x, start_tile_y
 
