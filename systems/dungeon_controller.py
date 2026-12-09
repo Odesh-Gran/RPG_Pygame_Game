@@ -83,23 +83,24 @@ class DungeonController:
         keys = pygame.key.get_pressed()
         game.exploration_zone.update(keys)
 
-        # Проверяем столкновения (только если не в бою)
         if not getattr(game, "exploration_in_battle", False):
             encounter = game.exploration_zone.check_encounters()
             if encounter:
-                encounter_type, enemy_name, level = encounter
-                print(f"⚔️ Столкновение с {enemy_name}!")
+                encounter_type, mob = encounter  # 👈 теперь объект
 
-                if encounter_type == "boss" or enemy_name in враги.ЛЕСНЫЕ_БОССЫ:
-                    self.start_boss_battle(enemy_name)
+                if encounter_type == "boss":
+                    game.current_mob = mob  # 👈 сохраняем босса
+                    print(f"⚔️ Столкновение с боссом {mob.boss_name}!")
+                    self.start_boss_battle(mob.boss_name)
                 else:
-                    start_battle_gui(game, enemy_name)
+                    game.current_mob = mob  # 👈 сохраняем моба
+                    print(f"⚔️ Столкновение с {mob.enemy_name}!")
+                    start_battle_gui(game, mob.enemy_name)
 
                 game.режим = "бой"
                 game.exploration_in_battle = True
                 return
 
-        # Отрисовка
         game.exploration_zone.draw(game.screen)
         self.draw_ui()
         self._draw_exit_button()

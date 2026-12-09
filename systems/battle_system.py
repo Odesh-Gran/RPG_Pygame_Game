@@ -479,6 +479,8 @@ def start_battle_gui(game, враг_имя):
         game.exploration_in_battle = True
         print("⚔️ Бой в данже!")
 
+
+
     battle_data = game.battle.start_battle(враг_имя)
 
     game.режим = "бой"
@@ -491,7 +493,7 @@ def start_battle_gui(game, враг_имя):
     game.enemy_attack_timer = 0
     game.player_hit_timer = 0
     game.enemy_hit_timer = 0
-    game.battle_phase = 'player_idle'  # <-- ФАЗА
+    game.battle_phase = 'player_idle'
 
     start_battle_animation(game)
     pygame.time.wait(200)
@@ -560,15 +562,27 @@ def handle_battle_click(game, pos):
 
 
 def battle_flee(game):
+    """Побег из боя (GUI)"""
     успех = game.battle.battle_flee()
+
     if успех:
-        game.режим = "игра"
+        # Если бой был в данже, возвращаемся в режим исследования
+        if getattr(game, 'exploration_in_battle', False):
+            game.режим = "эксплорейшн"
+            game.exploration_in_battle = False
+            print("🏰 Успешный побег, возвращаемся в данж")
+        else:
+            # Если бой был в обычной локации, возвращаемся в игру
+            game.режим = "игра"
+            print("🎮 Успешный побег, возвращаемся в игру")
+
         game.music.остановить_музыку()
         if game.music.есть_музыка(game.текущая_локация):
             game.music.переключить_плейлист(game.текущая_локация, game.игра_загружена)
-        game.add_to_log("Ты сбежал с поля боя!")
-    game.battle_log = game.battle.battle_log
 
+        game.add_to_log("Ты сбежал с поля боя!")
+
+    game.battle_log = game.battle.battle_log
 
 def battle_victory(game):
     game.music.остановить_музыку()
@@ -577,20 +591,25 @@ def battle_victory(game):
     else:
         game.music.остановить_музыку()
 
-    if hasattr(game, 'exploration_in_battle') and game.exploration_in_battle:
-        if hasattr(game, 'current_enemy'):
+    # ===== УДАЛЯЕМ МОБА (по объекту, а не по имени) =====
+    if getattr(game, 'exploration_in_battle', False):
+        if hasattr(game, 'current_mob') and game.current_mob:
             from entities.enemies import ЛЕСНЫЕ_БОССЫ
-            if game.current_enemy in ЛЕСНЫЕ_БОССЫ:
-                for i, boss in enumerate(game.exploration_zone.bosses):
-                    if boss.boss_name == game.current_enemy:
-                        game.exploration_zone.bosses.pop(i)
-                        game.add_to_log(f"Ты победил {game.current_enemy.replace('_', ' ')}!")
-                        break
-            else:
-                for i, mob in enumerate(game.exploration_zone.mobs):
-                    if mob.enemy_name == game.current_enemy and mob.is_alive:
-                        game.exploration_zone.mobs.pop(i)
-                        break
+
+            # Проверяем, босс это или обычный моб
+            if hasattr(game.current_mob, 'boss_name'):  # босс
+                if game.current_mob in game.exploration_zone.bosses:
+                    game.exploration_zone.bosses.remove(game.current_mob)
+                    game.add_to_log(f"Ты победил {game.current_mob.boss_name.replace('_', ' ')}!")
+                    print(f"✅ Босс {game.current_mob.boss_name} удален с карты.")
+            else:  # обычный моб
+                game.current_mob.is_alive = False
+                if game.current_mob in game.exploration_zone.mobs:
+                    game.exploration_zone.mobs.remove(game.current_mob)
+                    game.add_to_log(f"Ты победил {game.current_mob.enemy_name.replace('_', ' ')}!")
+                    print(f"✅ Моб {game.current_mob.enemy_name} удален с карты.")
+
+            game.current_mob = None  # сбрасываем
 
     game.battle_log = []
 
