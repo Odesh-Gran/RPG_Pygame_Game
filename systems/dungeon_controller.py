@@ -88,6 +88,17 @@ class DungeonController:
             if encounter:
                 encounter_type, mob = encounter  # 👈 теперь объект
 
+                if encounter_type == "exit":
+                    print("🚪 Выход из данжа!")
+                    game.режим = "игра"
+                    game.in_dungeon = False
+                    game.exploration_in_battle = False
+                    if hasattr(game, 'exploration_zone'):
+                        delattr(game, 'exploration_zone')
+                    # Возвращаемся в локацию (Сад или Темница)
+                    game.текущая_локация = "Сад"  # или "Темница"
+                    return
+
                 if encounter_type == "boss":
                     game.current_mob = mob  # 👈 сохраняем босса
                     print(f"⚔️ Столкновение с боссом {mob.boss_name}!")
