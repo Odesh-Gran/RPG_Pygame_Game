@@ -64,7 +64,7 @@ class Mob:
         self.enemy_name = enemy_name
         self.level = level
         self.collision_map = collision_map
-        self.size = 32
+        self.size = int(32 * 2.5)  # 80 пикселей
         self.tile_size = 48
         self.aggro_range = 8
         self.animation_offset = 0
@@ -79,7 +79,7 @@ class Mob:
             sprite_path = enemy_data.get("спрайт")
             if sprite_path:
                 img = pygame.image.load(sprite_path).convert_alpha()
-                self.map_sprite = pygame.transform.scale(img, (40, 40))
+                self.map_sprite = pygame.transform.scale(img, (self.size, self.size))
         except Exception:
             pass
 
@@ -140,7 +140,7 @@ class Boss:
         self.y = y
         self.boss_name = boss_name
         self.collision_map = collision_map
-        self.size = 64
+        self.size = int(64 * 2.5)  # 160 пикселей
         self.tile_size = 48
         self.aggro_range = 15
         self.animation_offset = 0
@@ -155,7 +155,7 @@ class Boss:
             sprite_path = enemy_data.get("спрайт")
             if sprite_path:
                 img = pygame.image.load(sprite_path).convert_alpha()
-                self.map_sprite = pygame.transform.scale(img, (64, 64))
+                self.map_sprite = pygame.transform.scale(img, (self.size, self.size))
         except Exception:
             pass
 
@@ -259,7 +259,7 @@ class ExplorationZone:
             self.player_y = height // 2
 
         self._align_to_grid()
-        self.player_size = 32
+        self.player_size = int(32 * 2.5)  # 80 пикселей
 
         self.is_moving = False
         self.move_progress = 0
@@ -284,6 +284,14 @@ class ExplorationZone:
 
         self.player_animation_offset = 0
         self.player_animation_timer = 0
+
+        # Спрайт игрока
+        self.player_sprite = None
+        try:
+            img = pygame.image.load("assets/player/player.png").convert_alpha()
+            self.player_sprite = pygame.transform.scale(img, (self.player_size, self.player_size))
+        except Exception as e:
+            print(f"⚠️ Спрайт игрока не загружен: {e}")
 
     def _find_marker_pos(self, color, tolerance=30):
         """Ищет координаты маркера по цвету на карте коллизий."""
@@ -690,9 +698,16 @@ class ExplorationZone:
         player_screen_y = self.player_y - self.camera_y
         offset_x, offset_y = 10, 0
 
-        pygame.draw.rect(screen, COLOR_PLAYER, (player_screen_x - self.player_size // 2 + offset_x, player_screen_y - self.player_size // 2 + offset_y, self.player_size, self.player_size))
-        pygame.draw.rect(screen, (100, 150, 255), (player_screen_x - self.player_size // 2 + offset_x, player_screen_y - self.player_size // 2 + offset_y, self.player_size, self.player_size), 2)
-
+        if self.player_sprite:
+            rect = self.player_sprite.get_rect(center=(player_screen_x + offset_x, player_screen_y + offset_y))
+            screen.blit(self.player_sprite, rect)
+        else:
+            pygame.draw.rect(screen, COLOR_PLAYER, (player_screen_x - self.player_size // 2 + offset_x,
+                                                    player_screen_y - self.player_size // 2 + offset_y,
+                                                    self.player_size, self.player_size))
+            pygame.draw.rect(screen, (100, 150, 255), (player_screen_x - self.player_size // 2 + offset_x,
+                                                       player_screen_y - self.player_size // 2 + offset_y,
+                                                       self.player_size, self.player_size), 2)
         self._draw_minimap(screen)
 
     def _draw_minimap(self, screen):
@@ -788,26 +803,20 @@ class ExplorationZone:
         return start_tile_x, start_tile_y
 
     def load_enemies_from_map(self, dungeon_type="forest"):
-        if not self.collision_map: return
+        if not self.collision_map:
+            return
+
         print(f"\n👾 ЗАГРУЗКА ВРАГОВ ДЛЯ {dungeon_type.upper()}")
 
-        if dungeon_type == "crypt":
-            color_enemies = {
-                (255, 255, 0): {"enemies": ["скелет", "скелет", "скелет"], "level_range": (1, 2), "type": "normal"},
-                (255, 165, 0): {"enemies": ["призрак", "призрак", "скелет"], "level_range": (3, 4), "type": "medium"},
-                (255, 0, 0): {"enemies": ["рыцарь_призрак", "рыцарь_призрак"], "level_range": (5, 6), "type": "elite"},
-                (128, 0, 128): {"enemies": ["королевский_страж"], "level_range": (7, 7), "type": "boss"},
-            }
-        else:
-            color_enemies = {
-                (255, 255, 0): {"enemies": ["лесной_гоблин", "лесной_гоблин", "лесной_волк", "лесная_фея"],
-                                "level_range": (1, 2), "type": "normal"},
-                (255, 165, 0): {"enemies": ["лесной_волк", "лесной_волк", "древний_энт", "лесной_тролль"],
-                                "level_range": (3, 4), "type": "medium"},
-                (255, 0, 0): {"enemies": ["древний_энт", "лесной_тролль", "лесной_тролль"], "level_range": (5, 6),
-                              "type": "elite"},
-                (128, 0, 128): {"enemies": ["лесной_король"], "level_range": (7, 7), "type": "boss"},
-            }
+        # ===== БЕРЕМ КОНФИГ ИЗ enemies.py =====
+        from entities import enemies as враги_модуль
+
+        # Если для данжа нет конфига, выходим
+        if dungeon_type not in враги_модуль.DUNGEON_SPAWN_CONFIG:
+            print(f"❌ Нет конфига спавна для данжа: {dungeon_type}")
+            return
+
+        color_enemies = враги_модуль.DUNGEON_SPAWN_CONFIG[dungeon_type]
 
         enemy_count, boss_count = 0, 0
         occupied_tiles = set()
@@ -840,9 +849,10 @@ class ExplorationZone:
                             occupied_tiles.add((tile_x, tile_y))
 
                             if data["type"] == "boss":
-                                self.add_boss(Boss(pixel_x, pixel_y, data["enemies"][0], self.collision_map))
+                                boss_name = data["enemies"][0]  # Берем первого из списка (там обычно один босс)
+                                self.add_boss(Boss(pixel_x, pixel_y, boss_name, self.collision_map))
                                 boss_count += 1
-                                print(f"👑 Босс {data['enemies'][0]} создан на ({tile_x}, {tile_y})")
+                                print(f"👑 Босс {boss_name} создан на ({tile_x}, {tile_y})")
                             else:
                                 enemy_name = random.choice(data["enemies"])
                                 level = random.randint(data["level_range"][0], data["level_range"][1])

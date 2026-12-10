@@ -370,8 +370,10 @@ class BattleSystem:
 
     def get_victory_result(self):
         self.enemy_health = 0
-        if self.enemy_data is None: return {"victory": True, "loot": ["хлеб"], "exp": 5, "rare_item": None}
+        if self.enemy_data is None:
+            return {"victory": True, "loot": ["хлеб"], "exp": 5, "rare_item": None}
 
+        # ===== КВЕСТЫ =====
         if self.game and hasattr(self.game, 'quest_system'):
             try:
                 завершенные = self.game.quest_system.обновить_прогресс(self.player, "убить", self.current_enemy)
@@ -390,6 +392,7 @@ class BattleSystem:
             except Exception as e:
                 print(f"Ошибка квестов: {e}")
 
+        # ===== ДОСТИЖЕНИЯ =====
         if self.game and hasattr(self.game, 'api') and self.game.api:
             ach = self._get_achievement_for_enemy(self.current_enemy)
             if ach:
@@ -400,19 +403,34 @@ class BattleSystem:
                     else:
                         self.game.add_to_log(f"ℹ️ Достижение «{ach['name']}» уже было получено")
 
+        # ===== ОБЫЧНАЯ НАГРАДА =====
         награда = self.enemy_data.get("награда", ("хлеб", 5))
         if isinstance(награда, (list, tuple)):
             первый = награда[0] if len(награда) > 0 else "хлеб"
             loot_items = первый if isinstance(первый, list) else [первый]
             опыт = награда[1] if len(награда) > 1 else 5
         else:
-            loot_items = [награда]; опыт = 5
+            loot_items = [награда]
+            опыт = 5
 
+        # ===== РЕДКИЙ ДРОП =====
         редкий = None
-        шанс = self.enemy_data.get("особенности", {}).get("шанс_редкого_дропа", 0)
         дроп = self.enemy_data.get("редкий_дроп", [])
-        if дроп and random.randint(1, 100) <= шанс: редкий = random.choice(дроп)
 
+        # Ищем шанс редкого дропа: сначала на верхнем уровне, потом внутри "особенности"
+        шанс = self.enemy_data.get("шанс_редкого_дропа", 0)
+        if шанс == 0 and "особенности" in self.enemy_data:
+            шанс = self.enemy_data["особенности"].get("шанс_редкого_дропа", 0)
+
+        if дроп and шанс > 0:
+            roll = random.randint(1, 100)
+            if roll <= шанс:
+                редкий = random.choice(дроп)
+                print(f"💎 ВЫПАЛ РЕДКИЙ ПРЕДМЕТ: {редкий} (шанс {шанс}%, выпало {roll})")
+            else:
+                print(f"🔍 Редкий дроп не выпал (шанс {шанс}%, выпало {roll})")
+
+        # ===== КРОВАВОЕ ПИРШЕСТВО =====
         if "blood_feast" in self.player.get("выученные_навыки", []):
             self.player["здоровье"] = min(self.player["здоровье"] + int(self.player["макс_здоровье"] * 0.1),
                                           self.player["макс_здоровье"])
