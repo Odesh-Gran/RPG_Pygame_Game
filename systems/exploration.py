@@ -8,6 +8,7 @@ import random
 import math
 import os
 from collections import deque
+from config import *
 
 # Константы для исследования
 EXPLORE_WIDTH = 2016
@@ -72,6 +73,10 @@ class Mob:
         self.animation_timer = random.uniform(0, 6.28)
         self.is_alive = True
 
+        # ===== ПАРАМЕТРЫ ПОКАЧИВАНИЯ =====
+        self.walk_sway = 0
+        self.walk_sway_timer = random.uniform(0, 6.28)
+
         self.map_sprite = None
         try:
             from entities import enemies as враги
@@ -107,6 +112,10 @@ class Mob:
         self.animation_timer += self.animation_speed
         self.animation_offset = math.sin(self.animation_timer) * 3
 
+        # Покачивание (синусоида от -4 до 4 пикселей)
+        self.walk_sway_timer += 0.04
+        self.walk_sway = math.sin(self.walk_sway_timer) * 4
+
     def get_rect(self):
         return pygame.Rect(self.x - self.size // 2, self.y - self.size // 2, self.size, self.size)
 
@@ -114,7 +123,8 @@ class Mob:
         return self.get_rect().colliderect(player_rect)
 
     def draw(self, screen, camera_x, camera_y):
-        screen_x = self.x - camera_x
+        # Применяем смещение walk_sway к screen_x
+        screen_x = self.x - camera_x + self.walk_sway
         screen_y = self.y - camera_y + self.animation_offset
         view_w, view_h = screen.get_size()
 
@@ -147,6 +157,10 @@ class Boss:
         self.animation_speed = 0.08
         self.animation_timer = random.uniform(0, 6.28)
         self.defeated = False
+
+        # ===== ПАРАМЕТРЫ ПОКАЧИВАНИЯ =====
+        self.walk_sway = 0
+        self.walk_sway_timer = random.uniform(0, 6.28)
 
         self.map_sprite = None
         try:
@@ -183,6 +197,10 @@ class Boss:
         self.animation_timer += self.animation_speed
         self.animation_offset = math.sin(self.animation_timer) * 3
 
+        # Покачивание для босса (помедленнее и посильнее)
+        self.walk_sway_timer += 0.02
+        self.walk_sway = math.sin(self.walk_sway_timer) * 6
+
     def get_rect(self):
         return pygame.Rect(self.x - self.size // 2, self.y - self.size // 2, self.size, self.size)
 
@@ -191,7 +209,7 @@ class Boss:
 
     def draw(self, screen, camera_x, camera_y):
         if self.defeated: return
-        screen_x = self.x - camera_x
+        screen_x = self.x - camera_x + self.walk_sway
         screen_y = self.y - camera_y + self.animation_offset
         view_w, view_h = screen.get_size()
 
@@ -217,6 +235,9 @@ class Boss:
             for ox, oy in [(name_x - 1, name_y), (name_x + 1, name_y), (name_x, name_y - 1), (name_x, name_y + 1)]:
                 screen.blit(name_text, (ox, oy))
             screen.blit(name_text, (name_x, name_y))
+
+
+# ... (Класс ExplorationZone оставьте как был, он в порядке) ...
 
 
 class ExplorationZone:
@@ -284,6 +305,10 @@ class ExplorationZone:
 
         self.player_animation_offset = 0
         self.player_animation_timer = 0
+        # ===== ОЧЕРЕДЬ ХОДОВ МОБОВ =====
+        self.enemy_turn_queue = []  # Список мобов, которые должны сходить
+        self.enemy_turn_timer = 0  # Задержка между ходами (для визуала)
+        self.enemy_turn_delay = 5  # 5 кадров между ходами (можно уменьшить до 2-3)
 
         # Спрайт игрока
         self.player_sprite = None
@@ -368,6 +393,8 @@ class ExplorationZone:
             self.move_progress = 0
             self.is_player_turn = False
             self.enemies_moved = False
+            self.enemy_turn_queue = []  # <--- ОЧИЩАЕМ ОЧЕРЕДЬ
+            self.enemy_turn_timer = 0  # <--- СБРАСЫВАЕМ ТАЙМЕР
         else:
             t = self.move_progress
             t = 1 - (1 - t) ** 2
@@ -548,23 +575,71 @@ class ExplorationZone:
     def update_enemies_turn(self):
         if self.is_player_turn or self.is_moving:
             return
-        if self.enemies_moved:
-            self.is_player_turn = True
-            self.enemies_moved = False
-            return
-
         if self.in_battle:
             return
 
-        for boss in self.bosses:
-            if not boss.defeated:
-                self.move_enemy_towards_player(boss)
+        # ===== ЕСЛИ ОЧЕРЕДЬ ПУСТА — СОБИРАЕМ ЗААГРЕННЫХ =====
+        if not self.enemy_turn_queue:
+            # Если мы только что закончили ход (все сходили) — возвращаем ход игроку
+            if self.enemies_moved:
+                self.is_player_turn = True
+                self.enemies_moved = False
+                return
 
-        for mob in self.mobs:
-            if mob.is_alive:
-                self.move_enemy_towards_player(mob)
+            # Собираем только тех, кто в радиусе агро и видит игрока
+            for boss in self.bosses:
+                if not boss.defeated and self._is_in_aggro(boss):
+                    self.enemy_turn_queue.append(boss)
 
-        self.enemies_moved = True
+            for mob in self.mobs:
+                if mob.is_alive and self._is_in_aggro(mob):
+                    self.enemy_turn_queue.append(mob)
+
+            # Перемешиваем, чтобы ходили в случайном порядке
+            import random
+            random.shuffle(self.enemy_turn_queue)
+
+            self.enemies_moved = True
+
+        # ===== ДВИГАЕМ ПО ОДНОМУ =====
+        if self.enemy_turn_queue:
+            # Задержка между ходами (чтобы было видно, что они ходят по очереди)
+            if self.enemy_turn_timer > 0:
+                self.enemy_turn_timer -= 1
+                return
+
+            # Берем первого из очереди
+            enemy = self.enemy_turn_queue.pop(0)
+
+            # Проверяем, жив ли он
+            if isinstance(enemy, Boss) and enemy.defeated:
+                return
+            if hasattr(enemy, 'is_alive') and not enemy.is_alive:
+                return
+
+            # Двигаем его
+            self.move_enemy_towards_player(enemy)
+
+            # Ставим задержку перед следующим
+            self.enemy_turn_timer = self.enemy_turn_delay
+
+    def _is_in_aggro(self, enemy):
+        """Проверяет, видит ли враг игрока."""
+        enemy_tile = enemy.get_tile()
+        player_tile = self.get_player_tile()
+
+        dx = abs(enemy_tile[0] - player_tile[0])
+        dy = abs(enemy_tile[1] - player_tile[1])
+
+        aggro_range = getattr(enemy, 'aggro_range', 8)
+
+        if dx > aggro_range or dy > aggro_range:
+            return False
+
+        if not has_line_of_sight(self.collision_map, enemy.x, enemy.y, self.player_x, self.player_y):
+            return False
+
+        return True
 
     def update_animations(self):
         self.player_animation_timer += 0.1
@@ -711,49 +786,97 @@ class ExplorationZone:
         self._draw_minimap(screen)
 
     def _draw_minimap(self, screen):
-        minimap_size = 180
+        """Рисует красивую мини-карту со скруглениями и обводкой."""
+        minimap_size = 200
         view_w, view_h = screen.get_size()
-        minimap_x = view_w - minimap_size - 10
-        minimap_y = 10
 
-        minimap_bg = pygame.Surface((minimap_size, minimap_size), pygame.SRCALPHA)
-        minimap_bg.fill((0, 0, 0, 180))
-        screen.blit(minimap_bg, (minimap_x, minimap_y))
-        pygame.draw.rect(screen, (200, 200, 200), (minimap_x, minimap_y, minimap_size, minimap_size), 2)
+        # Позиция в правом верхнем углу с отступом
+        minimap_x = view_w - minimap_size - 20
+        minimap_y = 20
 
-        scale_x, scale_y = minimap_size / self.width, minimap_size / self.height
+        # ===== СОЗДАЕМ ХОЛСТ ДЛЯ МИНИ-КАРТЫ =====
+        minimap_surf = pygame.Surface((minimap_size, minimap_size), pygame.SRCALPHA)
+
+        # 1. Фон (градиент)
+        for i in range(minimap_size):
+            ratio = i / minimap_size
+            r = int(15 + 10 * ratio)
+            g = int(15 + 5 * ratio)
+            b = int(25 + 10 * ratio)
+            pygame.draw.line(minimap_surf, (r, g, b, 230), (0, i), (minimap_size, i))
+
+        # 2. Стены (рисуем на холсте, а не на экране)
+        scale_x = minimap_size / self.width
+        scale_y = minimap_size / self.height
+
         if self.collision_map:
-            for y in range(0, self.height, 50):
-                for x in range(0, self.width, 50):
+            for y in range(0, self.height, 20):
+                for x in range(0, self.width, 20):
                     if self.is_wall(x, y):
-                        pygame.draw.rect(screen, (40, 40, 50), (minimap_x + x * scale_x, minimap_y + y * scale_y, 3, 3))
+                        mini_x = x * scale_x
+                        mini_y = y * scale_y
+                        pygame.draw.rect(minimap_surf, (60, 60, 80), (mini_x, mini_y, 2, 2))
 
-        # ===== МАРКЕРЫ НА МИНИКАРТЕ =====
+        # 3. Маркеры (сундук, выход)
         if self.chest_pos:
-            cx = int(minimap_x + self.chest_pos[0] * self.tile_size * scale_x)
-            cy = int(minimap_y + self.chest_pos[1] * self.tile_size * scale_y)
-            pygame.draw.circle(screen, (255, 215, 0), (cx, cy), 4)
-            pygame.draw.circle(screen, (0, 0, 0), (cx, cy), 4, 1)
+            cx = int(self.chest_pos[0] * self.tile_size * scale_x)
+            cy = int(self.chest_pos[1] * self.tile_size * scale_y)
+            pygame.draw.circle(minimap_surf, (255, 215, 0), (cx, cy), 4)
+            pygame.draw.circle(minimap_surf, (0, 0, 0), (cx, cy), 4, 1)
 
         if self.exit_pos:
-            ex = int(minimap_x + self.exit_pos[0] * self.tile_size * scale_x)
-            ey = int(minimap_y + self.exit_pos[1] * self.tile_size * scale_y)
-            pygame.draw.circle(screen, (0, 255, 0), (ex, ey), 4)
-            pygame.draw.circle(screen, (0, 0, 0), (ex, ey), 4, 1)
+            ex = int(self.exit_pos[0] * self.tile_size * scale_x)
+            ey = int(self.exit_pos[1] * self.tile_size * scale_y)
+            pygame.draw.circle(minimap_surf, (0, 255, 0), (ex, ey), 4)
+            pygame.draw.circle(minimap_surf, (0, 0, 0), (ex, ey), 4, 1)
 
+        # 4. Мобы
         for mob in self.mobs:
             if mob.is_alive:
-                pygame.draw.circle(screen, (200, 50, 50), (int(minimap_x + mob.x * scale_x), int(minimap_y + mob.y * scale_y)), 3)
+                mx = int(mob.x * scale_x)
+                my = int(mob.y * scale_y)
+                pygame.draw.circle(minimap_surf, (200, 50, 50), (mx, my), 2)
 
+        # 5. Босс
         for boss in self.bosses:
             if not boss.defeated:
-                bx, by = int(minimap_x + boss.x * scale_x), int(minimap_y + boss.y * scale_y)
-                pygame.draw.circle(screen, (255, 100, 100), (bx, by), 5)
-                pygame.draw.circle(screen, (255, 200, 50), (bx, by), 5, 2)
+                bx = int(boss.x * scale_x)
+                by = int(boss.y * scale_y)
+                pygame.draw.circle(minimap_surf, (255, 100, 100), (bx, by), 5)
+                pygame.draw.circle(minimap_surf, (255, 200, 50), (bx, by), 5, 2)
 
-        px, py = int(minimap_x + self.player_x * scale_x), int(minimap_y + self.player_y * scale_y)
-        pygame.draw.circle(screen, (100, 150, 255), (px, py), 4)
-        pygame.draw.circle(screen, (255, 255, 255), (px, py), 4, 1)
+        # 6. Игрок (с пульсацией)
+        px = int(self.player_x * scale_x)
+        py = int(self.player_y * scale_y)
+        pulse = abs(pygame.time.get_ticks() % 1000 - 500) / 500
+        radius = int(4 + 2 * pulse)
+        pygame.draw.circle(minimap_surf, (100, 150, 255), (px, py), radius)
+        pygame.draw.circle(minimap_surf, (255, 255, 255), (px, py), radius, 1)
+
+        # ===== МАСКА ДЛЯ СКРУГЛЕНИЯ =====
+        # Создаем маску (прозрачный фон, белый прямоугольник со скруглением)
+        mask = pygame.Surface((minimap_size, minimap_size), pygame.SRCALPHA)
+        pygame.draw.rect(mask, (255, 255, 255, 255), (0, 0, minimap_size, minimap_size), border_radius=15)
+
+        # Применяем маску (всё, что за пределами скругленного прямоугольника, станет прозрачным)
+        minimap_surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+
+        # ===== ОБВОДКА =====
+        # Рисуем обводку прямо на холсте (до вывода на экран)
+        pygame.draw.rect(minimap_surf, (255, 215, 0), (0, 0, minimap_size, minimap_size), 3, border_radius=15)
+
+        # Декоративные уголки (рисуем поверх, но внутри холста)
+        corner = 8
+        pygame.draw.rect(minimap_surf, (255, 215, 0), (2, 2, corner, corner), 2, border_radius=2)
+        pygame.draw.rect(minimap_surf, (255, 215, 0), (minimap_size - corner - 2, 2, corner, corner), 2,
+                         border_radius=2)
+        pygame.draw.rect(minimap_surf, (255, 215, 0), (2, minimap_size - corner - 2, corner, corner), 2,
+                         border_radius=2)
+        pygame.draw.rect(minimap_surf, (255, 215, 0),
+                         (minimap_size - corner - 2, minimap_size - corner - 2, corner, corner), 2, border_radius=2)
+
+        # ===== ВЫВОДИМ НА ЭКРАН =====
+        screen.blit(minimap_surf, (minimap_x, minimap_y))
 
     def _is_tile_free(self, tile_x, tile_y):
         max_tile_x = self.width // self.tile_size
