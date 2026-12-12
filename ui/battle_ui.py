@@ -348,7 +348,8 @@ def draw_skill_buttons(game):
 
     slot_size = 64
     spacing = 10
-    max_slots = 4
+    # Показываем все активные навыки, но не больше, чем влезает в экран
+    max_slots = min(len(активные_навыки), 8)  # до 8 слотов
     panel_w = max_slots * (slot_size + spacing) + 10
     panel_h = slot_size + 50
 

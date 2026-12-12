@@ -71,7 +71,6 @@ def draw_quest_trade_menu(game):
         if game.quest_trade_animation_progress > 1:
             game.quest_trade_animation_progress = 1
 
-    # Очистка фона
     if hasattr(game, 'backgrounds') and game.текущая_локация in game.backgrounds:
         game.screen.blit(game.backgrounds[game.текущая_локация], (0, 0))
     else:
@@ -101,7 +100,6 @@ def draw_quest_trade_menu(game):
 
     mouse_pos = pygame.mouse.get_pos()
 
-    # Кнопки
     quest_rect = pygame.Rect(panel_rect.centerx - 190, panel_y + 130, 380, 60)
     trade_rect = pygame.Rect(panel_rect.centerx - 190, panel_y + 205, 380, 60)
     back_rect = pygame.Rect(panel_rect.centerx - 70, panel_y + panel_h - 50, 140, 36)
@@ -128,7 +126,6 @@ def draw_trade(game):
         if game.trade_animation_progress > 1:
             game.trade_animation_progress = 1
 
-    # Очистка фона
     if hasattr(game, 'backgrounds') and game.текущая_локация in game.backgrounds:
         game.screen.blit(game.backgrounds[game.текущая_локация], (0, 0))
     else:
@@ -139,14 +136,13 @@ def draw_trade(game):
     game.screen.blit(overlay, (0, 0))
 
     panel_w = 960
-    panel_h = 580  # ← уменьшили высоту, чтобы влезли советы снизу
+    panel_h = 580
     panel_x = (WIDTH - panel_w) // 2
-    panel_y = (HEIGHT - (panel_h + 130)) // 2  # ← центрируем по вертикали с учётом советов
+    panel_y = (HEIGHT - (panel_h + 130)) // 2
     panel_rect = pygame.Rect(panel_x, panel_y, panel_w, panel_h)
 
     _draw_panel_bg(game.screen, panel_rect)
 
-    # Заголовок
     title = game.font_large.render(game.trader_name, True, GOLD)
     game.screen.blit(title, (panel_rect.centerx - title.get_width() // 2, panel_y + 20))
 
@@ -159,7 +155,6 @@ def draw_trade(game):
 
     mouse_pos = pygame.mouse.get_pos()
 
-    # Монеты и режимы
     coins_text = game.font_medium.render(f"Монеты: {game.игрок.get('монета', 0)}", True, GOLD)
     game.screen.blit(coins_text, (panel_x + 40, panel_y + 115))
 
@@ -181,7 +176,6 @@ def draw_trade(game):
         ("sell_mode", sell_rect),
     ]
 
-    # Заголовки колонок
     headers = ["ПРЕДМЕТ", "ХАРАКТЕРИСТИКИ", "ЦЕНА", "ДЕЙСТВИЕ"]
     header_x = [panel_x + 80, panel_x + 300, panel_x + 580, panel_x + 720]
     for i, header in enumerate(headers):
@@ -192,16 +186,13 @@ def draw_trade(game):
                      (panel_x + 50, panel_y + 190),
                      (panel_x + panel_w - 50, panel_y + 190), 1)
 
-    # Список товаров
     if game.trade_mode == "buy":
         _draw_trade_buy(game, panel_rect)
     else:
         _draw_trade_sell(game, panel_rect)
 
-    # ===== ПАНЕЛЬ СОВЕТОВ (встроена внутрь) =====
     _draw_trade_tips(game, panel_rect)
 
-    # Кнопка назад
     back_rect = pygame.Rect(panel_rect.centerx - 90, panel_y + panel_h - 55, 180, 40)
     _draw_button(game.screen, back_rect, "НАЗАД", game.font_small,
                  hover=back_rect.collidepoint(mouse_pos))
@@ -224,7 +215,6 @@ def _draw_trade_buy(game, panel_rect):
     max_scroll = max(0, len(товары_список) - visible_items)
     game.trade_scroll = max(0, min(game.trade_scroll, max_scroll))
 
-    # Скроллбар
     if len(товары_список) > visible_items:
         track_x = panel_x + panel_w - 50
         track_y = start_y
@@ -247,7 +237,6 @@ def _draw_trade_buy(game, panel_rect):
         hover = row_rect.collidepoint(pygame.mouse.get_pos())
         _draw_item_row_bg(game.screen, row_rect, hover=hover)
 
-        # Иконка
         if предмет in game.item_icons:
             icon = pygame.transform.scale(game.item_icons[предмет], (40, 40))
             game.screen.blit(icon, (row_rect.x + 15, row_rect.y + 6))
@@ -255,11 +244,9 @@ def _draw_trade_buy(game, panel_rect):
         else:
             name_x = row_rect.x + 20
 
-        # Название
         name_text = game.font_small.render(предмет, True, WHITE)
         game.screen.blit(name_text, (name_x, row_rect.y + 8))
 
-        # Характеристики
         item_data = предметы.предметы.get(предмет, {})
         item_type = item_data.get("тип", "")
         if item_type == "оружие":
@@ -274,11 +261,9 @@ def _draw_trade_buy(game, panel_rect):
         stats_text = game.font_tiny.render(stats, True, (180, 180, 160))
         game.screen.blit(stats_text, (name_x, row_rect.y + 28))
 
-        # Цена
         price_text = game.font_small.render(f"{данные['цена']}", True, GOLD)
         game.screen.blit(price_text, (row_rect.x + 540, row_rect.y + 12))
 
-        # Кнопки x1 / x5
         btn1_rect = pygame.Rect(row_rect.x + 660, row_rect.y + 8, 50, 28)
         btn5_rect = pygame.Rect(row_rect.x + 720, row_rect.y + 8, 50, 28)
 
@@ -297,14 +282,20 @@ def _draw_trade_sell(game, panel_rect):
     panel_x, panel_y = panel_rect.topleft
     panel_w, panel_h = panel_rect.width, panel_rect.height
 
-    if not game.игрок["инвентарь"]:
+    # 👇 Берём словарь {item: count} из InventorySystem (учитывает стеки)
+    if hasattr(game, 'inventory') and game.inventory is not None:
+        подсчёт = game.inventory.get_inventory_dict()
+    else:
+        # fallback для тестов без inventory
+        подсчёт = {}
+        for предмет in game.игрок.get("инвентарь", []):
+            подсчёт[предмет] = подсчёт.get(предмет, 0) + 1
+
+    if not подсчёт:
         empty_text = game.font_medium.render("Инвентарь пуст", True, GRAY)
         game.screen.blit(empty_text, (panel_rect.centerx - empty_text.get_width() // 2, panel_y + 300))
         return
 
-    подсчёт = {}
-    for предмет in game.игрок["инвентарь"]:
-        подсчёт[предмет] = подсчёт.get(предмет, 0) + 1
     предметы_список = sorted(list(подсчёт.items()), key=lambda x: x[0])
 
     if not hasattr(game, 'trade_scroll'):
@@ -316,7 +307,6 @@ def _draw_trade_sell(game, panel_rect):
     max_scroll = max(0, len(предметы_список) - visible_items)
     game.trade_scroll = max(0, min(game.trade_scroll, max_scroll))
 
-    # Скроллбар
     if len(предметы_список) > visible_items:
         track_x = panel_x + panel_w - 50
         track_y = start_y
@@ -386,8 +376,8 @@ def _draw_trade_tips(game, panel_rect):
 
     tips_w = 320
     tips_h = 110
-    tips_x = panel_rect.right - tips_w  # выравниваем по правому краю
-    tips_y = panel_rect.bottom + 20  # ↓ под панелью торговца с отступом 20px
+    tips_x = panel_rect.right - tips_w
+    tips_y = panel_rect.bottom + 20
 
     tips_rect = pygame.Rect(tips_x, tips_y, tips_w, tips_h)
     pygame.draw.rect(game.screen, (18, 18, 32), tips_rect, border_radius=6)

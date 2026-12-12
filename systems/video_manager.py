@@ -67,7 +67,8 @@ class VideoManager:
                     завершенные = game.quest_system.обновить_ежедневный_прогресс(
                         game.игрок,
                         "посетить",
-                        game.текущая_локация
+                        game.текущая_локация,
+                        inventory=getattr(game, 'inventory', None),
                     )
                     print(f"   📊 Результат: {завершенные}")
                     if завершенные:

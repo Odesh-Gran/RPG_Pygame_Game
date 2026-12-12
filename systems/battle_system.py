@@ -92,12 +92,23 @@ class BattleSystem:
             "battle_log": self.battle_log
         }
 
+    # ==========================================================================
+    #  АТАКА ИГРОКА
+    # ==========================================================================
     def player_attack(self):
         """ТОЛЬКО расчёт урона игрока. Без вызова enemy_attack!"""
         self.round_number += 1
         self.battle_log = []
 
-        if self.battle_ended: return True
+        if self.battle_ended:
+            return True
+
+        # ===== УВОРОТ ВРАГА (лесная фея и т.п.) =====
+        уворот = self.enemy_data.get("уворот", 0)
+        if уворот and random.randint(1, 100) <= уворот:
+            self.battle_log.append(f"{self.current_enemy.replace('_', ' ')} уклонился!")
+            self._play_sound("miss")
+            return True
 
         твой_урон = self.calculate_damage(1.0)
         шанс_крита = 5 + (self.player["ловкость"] // 2)
@@ -111,9 +122,15 @@ class BattleSystem:
             self.battle_log.append(f"Ты нанёс {твой_урон} урона!")
             self._play_sound("hit")
 
+        # ===== ЗАЩИТА ВРАГА (древний энт и т.п.) =====
+        защита_врага = self.enemy_data.get("особенности", {}).get("защита", 0)
+        if защита_врага:
+            твой_урон = max(1, твой_урон - защита_врага)
+
         self.enemy_health -= твой_урон
 
         if self.enemy_health <= 0:
+            self.enemy_health = 0
             self._play_sound("die")
             result = self.get_victory_result()
             self.battle_ended = True
@@ -121,62 +138,110 @@ class BattleSystem:
             return result
 
         if self.player.get("вампиризм", False):
-            лечение = твой_урон // 3
+            лечение = max(1, int(твой_урон * 0.2))
             if лечение > 0:
                 self.player["здоровье"] = min(self.player["здоровье"] + лечение, self.player["макс_здоровье"])
                 self.battle_log.append(f"Вампиризм: +{лечение} здоровья!")
 
         return True
 
+    # ==========================================================================
+    #  АТАКА ВРАГА
+    # ==========================================================================
     def enemy_attack(self):
-        """ТОЛЬКО расчёт урона врага. Без таймеров анимации!"""
-        if self.battle_ended: return
-        if self.enemy_health <= 0: return self.get_victory_result()
+        """Расчёт урона врага по игроку. Без таймеров анимации."""
+        # ===== 0. ЗАЩИТА ОТ ПОВТОРНОГО ВЫЗОВА =====
+        if self.battle_ended:
+            return self.victory_result
 
-        if self.enemy_stunned:
-            self.battle_log.append("Враг оглушён и пропускает ход!")
-            self.enemy_stunned = False
-            return
+        # Враг уже мёртв (например, от кровотечения в прошлом ходу)
+        if self.enemy_health <= 0:
+            self.enemy_health = 0
+            if not self.battle_ended:
+                self.victory_result = self.get_victory_result()
+                self.battle_ended = True
+            return self.victory_result
 
+        # ===== 1. РЕГЕНЕРАЦИЯ (до всех эффектов) =====
+        регенерация = self.enemy_data.get("особенности", {}).get("регенерация", 0)
+        if регенерация and self.enemy_health < self.enemy_data["здоровье"]:
+            self.enemy_health = min(self.enemy_health + регенерация, self.enemy_data["здоровье"])
+            self.battle_log.append(
+                f"{self.current_enemy.replace('_', ' ')} восстановил {регенерация} HP"
+            )
+
+        # ===== 2. КРОВОТЕЧЕНИЕ (всегда, даже если оглушён) =====
         if self.enemy_bleed_duration > 0:
             self.enemy_health -= self.enemy_bleed_damage
             self.battle_log.append(f"Кровотечение: {self.enemy_bleed_damage} урона!")
             self.enemy_bleed_duration -= 1
             if self.enemy_health <= 0:
+                self.enemy_health = 0
                 self._play_sound("die")
-                return self.get_victory_result()
+                if not self.battle_ended:
+                    self.victory_result = self.get_victory_result()
+                    self.battle_ended = True
+                return self.victory_result
 
+        # ===== 3. ОГЛУШЕНИЕ =====
+        if self.enemy_stunned:
+            self.battle_log.append("Враг оглушён и пропускает ход!")
+            self.enemy_stunned = False
+            return None
+
+        # ===== 4. БЛОК (65% шанс) =====
         if self.blocking:
-            self.battle_log.append("Ты заблокировал атаку!")
-            self._play_sound("hit")
             self.blocking = False
-            return
+            if random.randint(1, 100) <= 65:
+                self.battle_log.append("Ты заблокировал атаку!")
+                self._play_sound("hit")
+                return None
+            else:
+                self.battle_log.append("Блок не удался!")
 
-        сила_врага = self.enemy_data["сила"]
-        базовый_урон_врага = random.randint(3, сила_врага)
-        бонус_сложности = self.player["уровень"] // 3
-        урон_врага = базовый_урон_врага + бонус_сложности
+        # ===== 5. РАСЧЁТ УРОНА =====
+        сила_врага = max(1, self.enemy_data.get("сила", 1))
 
+        # Урон = 50–100% силы, без зависимости от уровня игрока
+        базовый_урон_врага = random.randint(max(1, сила_врага // 2), сила_врага)
+
+        # Крит врага (из данных, например у волка "шанс_крита": 15)
+        особенности = self.enemy_data.get("особенности", {})
+        шанс_крита_врага = особенности.get("шанс_крита", 0)
+        if шанс_крита_врага and random.randint(1, 100) <= шанс_крита_врага:
+            базовый_урон_врага = int(базовый_урон_врага * 1.5)
+            self.battle_log.append("ВРАГ НАНЁС КРИТИЧЕСКИЙ УДАР!")
+
+        урон_врага = базовый_урон_врага
+
+        # ===== 6. ОСЛАБЛЕНИЕ (тикает всегда, даже если игрок уклонится) =====
+        if self.enemy_weakened_duration > 0:
+            урон_врага = int(урон_врага * self.enemy_damage_multiplier)
+            self.enemy_weakened_duration -= 1
+
+        # ===== 7. ЗАЩИТА БРОНИ =====
         защита_брони = 0
         if self.player.get("броня") and isinstance(self.player["броня"], str):
             защита_брони = предметы.предметы.get(self.player["броня"], {}).get("защита", 0)
         защита_брони += self.player.get("защита_бонус", 0)
 
+        # ===== 8. УКЛОНЕНИЕ ИГРОКА =====
         шанс_уклонения = self.player["ловкость"] // 4
         if random.randint(1, 100) <= шанс_уклонения:
             self.battle_log.append("Ты уклонился от атаки!")
             self._play_sound("miss")
-            return
+            return None
 
-        if self.enemy_weakened_duration > 0:
-            урон_врага = int(урон_врага * self.enemy_damage_multiplier)
-            self.enemy_weakened_duration -= 1
+        # ===== 9. ПРИМЕНЕНИЕ УРОНА =====
+        # Процентное снижение бронёй (макс 70%), чтобы броня масштабировалась
+        процент_снижения = min(70, защита_брони * 2)
+        урон_после_брони = max(1, int(урон_врага * (1 - процент_снижения / 100)))
 
-        урон_после_брони = max(1, урон_врага - защита_брони)
         self.player["здоровье"] -= урон_после_брони
         self.battle_log.append(f"Получено {урон_после_брони} урона")
         self._play_sound("hurt")
 
+        # ===== 10. КОНТРАТАКА =====
         if "counterattack" in self.player.get("выученные_навыки", []):
             if random.randint(1, 100) <= 25:
                 урон_контры = self.calculate_damage(0.8)
@@ -184,32 +249,48 @@ class BattleSystem:
                 self.battle_log.append(f"КОНТРАТАКА! {урон_контры} урона врагу!")
                 self._play_sound("hit")
                 if self.enemy_health <= 0:
+                    self.enemy_health = 0
                     self._play_sound("die")
-                    self.victory_result = self.get_victory_result()
-                    self.battle_ended = True
+                    if not self.battle_ended:
+                        self.victory_result = self.get_victory_result()
+                        self.battle_ended = True
                     return self.victory_result
 
+        # ===== 11. СМЕРТЬ ИГРОКА =====
         if self.player["здоровье"] <= 0:
+            self.player["здоровье"] = 0
             if self.game:
                 self.game.игрок_умер()
+                self.battle_ended = True
+                # НЕ перезаписываем режим — игрок_умер сам решает
             else:
+                # Защита для тестов без game
                 self.player["здоровье"] = 1
 
+        return None
+
+    # ==========================================================================
+    #  РАСЧЁТ УРОНА ИГРОКА
+    # ==========================================================================
     def calculate_damage(self, множитель=1.0, потерянное_здоровье=0):
         базовый_урон = 2
         if self.player['оружие']:
             базовый_урон = предметы.предметы[self.player['оружие']].get("урон", 2)
 
         бонус_силы = self.player["сила"] // 2
-        бонус_уровня = self.player["уровень"] // 2
+        бонус_уровня = self.player["уровень"]
         итоговый_урон = (базовый_урон + бонус_силы + бонус_уровня) * множитель
 
-        if "rage" in self.player.get("выученные_навыки", []) and потерянное_здоровье > 0:
-            процент_потери = потерянное_здоровье / self.player["макс_здоровье"]
+        макс_hp = self.player.get("макс_здоровье", 0)
+        if "rage" in self.player.get("выученные_навыки", []) and потерянное_здоровье > 0 and макс_hp > 0:
+            процент_потери = потерянное_здоровье / макс_hp
             итоговый_урон = int(итоговый_урон * (1 + (процент_потери * 0.1)))
 
-        return max(1, int(итоговый_урон * random.uniform(0.8, 1.2)))
+        return max(1, int(итоговый_урон * random.uniform(0.85, 1.15)))
 
+    # ==========================================================================
+    #  АКТИВНЫЕ НАВЫКИ
+    # ==========================================================================
     def use_active_skill(self, skill_id, skills_data, add_to_log=None):
         """Применяет активный навык. Возвращает результат для анимации."""
         self.round_number += 1
@@ -243,6 +324,7 @@ class BattleSystem:
             урон = self.calculate_damage(0.8)
             self.enemy_health -= урон
             if self.enemy_health <= 0:
+                self.enemy_health = 0
                 self._play_sound("die")
                 result = self.get_victory_result()
                 self.battle_ended = True
@@ -262,6 +344,7 @@ class BattleSystem:
             self.battle_log.append(f"{skill['название']}: {урон} урона!")
             self._play_sound("hit")
             if self.enemy_health <= 0:
+                self.enemy_health = 0
                 self._play_sound("die")
                 result = self.get_victory_result()
                 self.battle_ended = True
@@ -280,6 +363,7 @@ class BattleSystem:
             self.battle_log.append(f"{skill['название']}: {урон} урона!")
             self._play_sound("hit")
             if self.enemy_health <= 0:
+                self.enemy_health = 0
                 self._play_sound("die")
                 result = self.get_victory_result()
                 self.battle_ended = True
@@ -297,6 +381,7 @@ class BattleSystem:
             self.battle_log.append(f"{skill['название']}: {урон} урона!")
             self._play_sound("hit")
             if self.enemy_health <= 0:
+                self.enemy_health = 0
                 self._play_sound("die")
                 result = self.get_victory_result()
                 self.battle_ended = True
@@ -304,7 +389,7 @@ class BattleSystem:
                 return result
 
             self.enemy_bleed_duration = значение
-            self.enemy_bleed_damage = 5
+            self.enemy_bleed_damage = max(5, self.enemy_data["здоровье"] // 20)
             self.player["мана"] -= стоимость_маны
             return "enemy_turn"
 
@@ -328,6 +413,7 @@ class BattleSystem:
 
             self.enemy_health -= урон
             if self.enemy_health <= 0:
+                self.enemy_health = 0
                 self._play_sound("die")
                 result = self.get_victory_result()
                 self.battle_ended = True
@@ -337,24 +423,37 @@ class BattleSystem:
             self.player["мана"] -= стоимость_маны
 
             if self.player.get("вампиризм", False):
-                лечение = урон // 3
+                лечение = max(1, int(урон * 0.2))
                 if лечение > 0:
                     self.player["здоровье"] = min(self.player["здоровье"] + лечение, self.player["макс_здоровье"])
                     self.battle_log.append(f"Вампиризм: +{лечение} здоровья!")
 
             return "enemy_turn"
 
+    # ==========================================================================
+    #  ПОБЕГ
+    # ==========================================================================
     def battle_flee(self):
         шанс = min(90, 30 + (self.player["ловкость"] // 2) + self.player["уровень"])
+
+        # Боссы и мини-боссы сопротивляются побегу
+        особенности = self.enemy_data.get("особенности", {}) if self.enemy_data else {}
+        if особенности.get("босс"):
+            шанс = шанс // 3
+        elif особенности.get("мини_босс"):
+            шанс = шанс // 2
+
         if random.randint(1, 100) <= шанс:
             self.battle_log.insert(0, "Ты успешно убежал!")
             время.пройти_время(5)
             self.blocking = False
             self.battle_ended = True
+            self.victory_result = None
             return True
         else:
             self.battle_log.insert(0, "Не удалось убежать!")
-            урон_врага = random.randint(5, self.enemy_data["сила"])
+            сила = max(1, self.enemy_data.get("сила", 1))
+            урон_врага = random.randint(max(1, сила // 2), сила)
 
             if random.randint(1, 100) <= (self.player["ловкость"] // 4):
                 self.battle_log.insert(0, "Но ты увернулся!")
@@ -362,12 +461,23 @@ class BattleSystem:
                 self.blocking = False
                 return False
 
+            # Броня снижает урон и при неудачном побеге
+            защита_брони = 0
+            if self.player.get("броня") and isinstance(self.player["броня"], str):
+                защита_брони = предметы.предметы.get(self.player["броня"], {}).get("защита", 0)
+            защита_брони += self.player.get("защита_бонус", 0)
+            процент = min(70, защита_брони * 2)
+            урон_врага = max(1, int(урон_врага * (1 - процент / 100)))
+
             self.player["здоровье"] -= урон_врага
             self.battle_log.insert(0, f"Враг нанёс {урон_врага} урона!")
             self._play_sound("hurt")
             self.blocking = False
             return False
 
+    # ==========================================================================
+    #  РЕЗУЛЬТАТ ПОБЕДЫ
+    # ==========================================================================
     def get_victory_result(self):
         self.enemy_health = 0
         if self.enemy_data is None:
@@ -376,14 +486,20 @@ class BattleSystem:
         # ===== КВЕСТЫ =====
         if self.game and hasattr(self.game, 'quest_system'):
             try:
-                завершенные = self.game.quest_system.обновить_прогресс(self.player, "убить", self.current_enemy)
+                inv = getattr(self.game, 'inventory', None)
+                завершенные = self.game.quest_system.обновить_прогресс(
+                    self.player, "убить", self.current_enemy,
+                    inventory=inv,
+                )
                 if завершенные and hasattr(self.game, 'add_to_log'):
                     for квест_id in завершенные:
                         квест = self.game.quest_system.получить_квест(квест_id)
                         if квест: self.game.add_to_log(f"Квест выполнен: {квест['название']}")
 
-                ежедневные = self.game.quest_system.обновить_ежедневный_прогресс(self.player, "убить",
-                                                                                 self.current_enemy)
+                ежедневные = self.game.quest_system.обновить_ежедневный_прогресс(
+                    self.player, "убить", self.current_enemy,
+                    inventory=inv,
+                )
                 if ежедневные and hasattr(self.game, 'add_to_log'):
                     for квест_id in ежедневные:
                         квест = next((q for q in self.game.quest_system.ежедневные_квесты if q.get("id") == квест_id),
@@ -404,14 +520,15 @@ class BattleSystem:
                         self.game.add_to_log(f"ℹ️ Достижение «{ach['name']}» уже было получено")
 
         # ===== ОБЫЧНАЯ НАГРАДА =====
-        награда = self.enemy_data.get("награда", ("хлеб", 5))
+        награда = self.enemy_data.get("награда", ("хлеб", 1))
         if isinstance(награда, (list, tuple)):
             первый = награда[0] if len(награда) > 0 else "хлеб"
             loot_items = первый if isinstance(первый, list) else [первый]
-            опыт = награда[1] if len(награда) > 1 else 5
         else:
             loot_items = [награда]
-            опыт = 5
+
+        # Опыт — отдельное поле, с fallback на старую логику
+        опыт = self.enemy_data.get("опыт", 5)
 
         # ===== РЕДКИЙ ДРОП =====
         редкий = None
@@ -448,21 +565,65 @@ class BattleSystem:
 
     def use_belt_potion(self, slot_index):
         пояс = self.player.get("пояс", [])
-        if slot_index >= len(пояс) or пояс[slot_index] is None: return False, "Пустой слот"
+        if slot_index >= len(пояс) or пояс[slot_index] is None:
+            return False, "Пустой слот"
 
         item = пояс[slot_index]
         данные = предметы.предметы.get(item, {})
-        if данные.get("тип") != "еда": return False, "Это не зелье!"
-        if self.player["здоровье"] >= self.player["макс_здоровье"]: return False, "Здоровье уже полное!"
 
-        лечение = данные.get("здоровье", 5) + self.player.get("кулинария", 0)
-        self.player["здоровье"] = min(self.player["здоровье"] + лечение, self.player["макс_здоровье"])
+        # Принимаем и еду, и алхимию (зелья, банки)
+        if данные.get("тип") not in ("еда", "алхимия"):
+            return False, "Это не зелье!"
+
+        # Определяем, что предмет восстанавливает
+        есть_хп = "здоровье" in данные and данные["здоровье"] > 0
+        есть_мана = "мана" in данные
+
+        # Проверка: если нечего восстанавливать — не тратим предмет
+        if есть_хп and self.player["здоровье"] >= self.player["макс_здоровье"] and not есть_мана:
+            return False, "Здоровье уже полное!"
+        if есть_мана and self.player.get("мана", 0) >= self.player.get("макс_мана", 50) and not есть_хп:
+            return False, "Мана уже полная!"
+
+        # Бонус: кулинария для еды, алхимия для алхимии
+        if данные.get("тип") == "алхимия":
+            бонус_навыка = self.player.get("алхимия", 0)
+        else:
+            бонус_навыка = self.player.get("кулинария", 0)
+
+        # Восстановление HP
+        if есть_хп:
+            лечение = данные["здоровье"] + бонус_навыка
+            self.player["здоровье"] = min(
+                self.player["здоровье"] + лечение,
+                self.player["макс_здоровье"]
+            )
+
+        # Восстановление маны (с бонусом)
+        if есть_мана:
+            восстановление = данные["мана"] + бонус_навыка
+            self.player["мана"] = min(
+                self.player.get("макс_мана", 50),
+                self.player.get("мана", 0) + восстановление
+            )
+
         пояс[slot_index] = None
-        return True, f"Использовано {item}! +{лечение} здоровья!"
 
+        # Формируем сообщение
+        сообщение = f"Использовано {item}!"
+        if есть_хп:
+            сообщение += f" +{данные['здоровье'] + бонус_навыка} HP"
+        if есть_мана:
+            сообщение += f" +{данные['мана'] + бонус_навыка} маны"
+
+        return True, сообщение
+
+    # ==========================================================================
+    #  ДОСТИЖЕНИЯ
+    # ==========================================================================
     def _get_achievement_for_enemy(self, enemy_name):
         achievements = {
-            "таракан": {"name": "Король леса пал", "description": "Победил лесного короля"},
+            "лесной_король": {"name": "Король леса пал", "description": "Победил лесного короля"},
             "лесная_ведьма": {"name": "Победитель ведьм", "description": "Одолел лесную ведьму"},
             "повар_призрак": {"name": "Призрак побеждён", "description": "Одолел призрака-повара"},
             "болотник": {"name": "Болотный страж", "description": "Победил болотника"},
@@ -476,7 +637,9 @@ class BattleSystem:
         return achievements.get(enemy_name, None)
 
 
-# ===== ФУНКЦИИ GUI =====
+# ==============================================================================
+#  ФУНКЦИИ GUI
+# ==============================================================================
 
 def start_battle_gui(game, враг_имя):
     pygame.event.clear()
@@ -496,8 +659,6 @@ def start_battle_gui(game, враг_имя):
     if hasattr(game, 'in_dungeon') and game.in_dungeon:
         game.exploration_in_battle = True
         print("⚔️ Бой в данже!")
-
-
 
     battle_data = game.battle.start_battle(враг_имя)
 
@@ -602,6 +763,7 @@ def battle_flee(game):
 
     game.battle_log = game.battle.battle_log
 
+
 def battle_victory(game):
     game.music.остановить_музыку()
     if game.music.есть_музыка(game.текущая_локация):
@@ -684,15 +846,23 @@ def update_battle_animations(game):
         if game.enemy_attack_timer > 0:
             game.enemy_attack_timer -= 1
         else:
-            # Замах врага окончен - наносим урон
             game.player_hit_timer = 10
             game.battle.enemy_attack()
             game.enemy_health = game.battle.enemy_health
             game.battle_log = game.battle.battle_log
 
             if game.battle.battle_ended:
-                # Если умер, ничего не делаем, клики заблокируются
-                pass
+                if game.battle.victory_result:
+                    result = game.battle.victory_result
+                    show_loot_panel(game, result["loot"], result["exp"], result["rare_item"])
+                    battle_victory(game)
+                    game.battle.victory_result = None
+                else:
+                    # Игрок умер — игрок_умер() уже сменил режим,
+                    # просто сбрасываем фазу
+                    print("💀 Игрок погиб в бою")
+                game.battle_phase = 'player_idle'
+                return
 
             game.battle_phase = 'player_idle'
 

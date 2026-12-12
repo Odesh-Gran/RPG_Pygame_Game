@@ -1,7 +1,7 @@
 import pygame
 from config import *
 from entities import items as предметы
-from systems.crafting import craft_item
+from systems.crafting import craft_item, начать_крафт, обновить_крафт, отменить_крафт
 
 
 def _draw_panel(surface, rect, fill_top=(20, 22, 40), fill_bottom=(12, 13, 26), border=GOLD, radius=8):
@@ -16,7 +16,6 @@ def _draw_panel(surface, rect, fill_top=(20, 22, 40), fill_bottom=(12, 13, 26), 
     pygame.draw.rect(panel, border, panel.get_rect(), 2, border_radius=radius)
     surface.blit(panel, rect.topleft)
 
-    # декоративные уголки
     corner = 12
     for cx, cy in [(0, 0), (rect.width - corner, 0),
                    (0, rect.height - corner), (rect.width - corner, rect.height - corner)]:
@@ -55,14 +54,14 @@ def _draw_button(surface, rect, text, font, hover=False, primary=True, disabled=
 
 
 def draw_craft(game):
-    """Отрисовка окна верстака — красивая версия."""
+    """Отрисовка окна верстака — красивая версия с прогрессом крафта."""
     game.craft_buttons = []
     game.craft_items = []
 
     categories = {
         "ОРУЖИЕ": ["лезвие", "призрачный меч"],
         "БРОНЯ": ["кожаная броня", "кольчужная броня"],
-        "ЕДА": ["блины", "рыба", "зелье здоровья"],
+        "ЕДА": ["блины", "рыба", "зелье здоровья", "банка маны"],
         "МАТЕРИАЛЫ": ["шестерёнка"]
     }
 
@@ -103,7 +102,6 @@ def draw_craft(game):
     pygame.draw.rect(game.screen, (60, 60, 80), res_panel_rect, 1, border_radius=6)
 
     if ресурсы:
-        # рисуем ресурсы как бейджи в строку, с обрезкой по ширине
         x = res_panel_rect.x + 10
         y = res_panel_rect.y + 8
         max_x = res_panel_rect.right - 10
@@ -194,7 +192,6 @@ def draw_craft(game):
         pygame.draw.rect(game.screen, GOLD,
                          (track_x, thumb_y, 8, thumb_h), border_radius=4)
 
-        # Кнопки прокрутки
         up_rect = pygame.Rect(track_x - 11, headers_y - 2, 30, 28)
         down_rect = pygame.Rect(track_x - 11, track_y + track_h + 6, 30, 28)
         _draw_button(game.screen, up_rect, "▲", game.font_small,
@@ -219,11 +216,20 @@ def draw_craft(game):
 
         есть_все = all(ресурсы.get(r, 0) >= n for r, n in нужные_ресурсы.items())
 
+        # Проверка навыка
+        навык_ок = True
+        навык_сообщение = ""
+        if isinstance(рецепт, dict) and "навык" in рецепт:
+            навык, минимум = рецепт["навык"]
+            текущий = game.игрок.get(навык, 0)
+            if текущий < минимум:
+                навык_ок = False
+                навык_сообщение = f"Нужен {навык} {минимум}"
+
         row_rect = pygame.Rect(craft_rect.x + 20, y - 4,
                                craft_rect.width - 60, item_height - 8)
         hover = row_rect.collidepoint(pygame.mouse.get_pos())
 
-        # фон строки
         if hover:
             pygame.draw.rect(game.screen, (45, 40, 30), row_rect, border_radius=6)
             pygame.draw.rect(game.screen, (100, 85, 50), row_rect, 1, border_radius=6)
@@ -232,7 +238,7 @@ def draw_craft(game):
             pygame.draw.rect(game.screen, (45, 45, 65), row_rect, 1, border_radius=6)
 
         # маркер доступности
-        marker_color = HEALTH_GREEN if есть_все else HEALTH_RED
+        marker_color = HEALTH_GREEN if (есть_все and навык_ок) else HEALTH_RED
         pygame.draw.circle(game.screen, marker_color, (row_rect.x + 14, row_rect.centery), 5)
 
         # название
@@ -253,15 +259,19 @@ def draw_craft(game):
             res_x += label.get_width() + 12
 
         # кнопка создать
-        if есть_все:
-            btn_rect = pygame.Rect(row_rect.right - 130, row_rect.y + 5, 110, 26)
+        btn_rect = pygame.Rect(row_rect.right - 130, row_rect.y + 5, 110, 26)
+
+        # Если крафт уже идёт — блокируем все кнопки
+        if getattr(game, 'крафт_активен', False):
+            _draw_button(game.screen, btn_rect, "ЗАНЯТО", game.font_small, disabled=True)
+        elif not навык_ок:
+            _draw_button(game.screen, btn_rect, "НЕТ НАВЫКА", game.font_small, disabled=True)
+        elif есть_все:
             _draw_button(game.screen, btn_rect, "СОЗДАТЬ", game.font_small,
                          hover=btn_rect.collidepoint(pygame.mouse.get_pos()))
             game.craft_items.append((название, рецепт, btn_rect))
         else:
-            btn_rect = pygame.Rect(row_rect.right - 130, row_rect.y + 5, 110, 26)
-            _draw_button(game.screen, btn_rect, "НЕ ХВАТАЕТ", game.font_small,
-                         disabled=True)
+            _draw_button(game.screen, btn_rect, "НЕ ХВАТАЕТ", game.font_small, disabled=True)
 
         y += item_height
 
@@ -269,6 +279,38 @@ def draw_craft(game):
         empty = game.font_medium.render("В этой категории пока нет рецептов", True, GRAY)
         game.screen.blit(empty, (craft_rect.centerx - empty.get_width() // 2,
                                  y_start + 100))
+
+    # ===== ПРОГРЕСС КРАФТА =====
+    if getattr(game, 'крафт_активен', False):
+        progress_w = 500
+        progress_h = 36
+        progress_x = craft_rect.centerx - progress_w // 2
+        progress_y = craft_rect.bottom - 130
+
+        # Фон
+        pygame.draw.rect(game.screen, (30, 30, 45),
+                         (progress_x, progress_y, progress_w, progress_h), border_radius=6)
+        pygame.draw.rect(game.screen, GOLD,
+                         (progress_x, progress_y, progress_w, progress_h), 2, border_radius=6)
+
+        # Заполнение
+        fill_w = int(progress_w * getattr(game, 'крафт_прогресс', 0))
+        if fill_w > 0:
+            pygame.draw.rect(game.screen, HEALTH_GREEN,
+                             (progress_x, progress_y, fill_w, progress_h), border_radius=6)
+
+        # Текст
+        процент = int(getattr(game, 'крафт_прогресс', 0) * 100)
+        text = f"Крафт: {game.крафт_название} — {процент}%"
+        label = game.font_small.render(text, True, WHITE)
+        game.screen.blit(label, (progress_x + progress_w // 2 - label.get_width() // 2,
+                                 progress_y + 9))
+
+        # Кнопка отмены
+        cancel_rect = pygame.Rect(progress_x + progress_w + 10, progress_y, 120, progress_h)
+        _draw_button(game.screen, cancel_rect, "ОТМЕНА", game.font_small,
+                     hover=cancel_rect.collidepoint(pygame.mouse.get_pos()))
+        game.craft_buttons.append(("cancel_craft", cancel_rect))
 
     # ===== Кнопка НАЗАД =====
     back_rect = pygame.Rect(craft_rect.centerx - 100, craft_rect.bottom - 70, 200, 46)
@@ -281,6 +323,10 @@ def handle_craft_click(game, pos):
     """Обработка кликов в верстаке."""
     for action, rect in game.craft_buttons:
         if action == "back" and rect.collidepoint(pos):
+            # Если крафт активен — предупреждаем
+            if getattr(game, 'крафт_активен', False):
+                game.add_to_log("Сначала дождись окончания крафта или отмени его!")
+                return
             game.режим = "игра"
             return
         elif action == "scroll_up" and rect.collidepoint(pos):
@@ -294,15 +340,21 @@ def handle_craft_click(game, pos):
             max_scroll = max(0, len(рецепты_категории) - 7)
             game.craft_scroll = min(max_scroll, game.craft_scroll + 1)
             return
+        elif action == "cancel_craft" and rect.collidepoint(pos):
+            отменить_крафт(game)
+            return
 
     if hasattr(game, 'category_buttons'):
         for category, rect in game.category_buttons:
             if rect.collidepoint(pos):
+                if getattr(game, 'крафт_активен', False):
+                    game.add_to_log("Сначала дождись окончания крафта!")
+                    return
                 game.craft_category = category
                 game.craft_scroll = 0
                 return
 
     for название, рецепт, btn_rect in game.craft_items:
         if btn_rect.collidepoint(pos):
-            craft_item(game, название, рецепт)
+            начать_крафт(game, название, рецепт)
             return
