@@ -163,6 +163,7 @@ class Game:
         load_item_icons(self)
         self.inventory = InventorySystem(self.игрок, self.item_icons)
 
+
         self.skill_icons_cache = {}
         self.item_icons_cache = {}
 
@@ -236,7 +237,8 @@ class Game:
 
         # ========== ЛОГ СОБЫТИЙ ==========
         self.log_messages = []
-        self.max_log_messages = 20
+        self.max_log_messages = 50
+        self.log_scroll = 0
 
         # ========== ОПИСАНИЕ ЛОКАЦИЙ ==========
         self.description_timer = 0
@@ -342,11 +344,13 @@ class Game:
             # Начинаем светлеть
             self.transition_target = 0
 
+
         # Если полностью просветлели
         elif self.transition_alpha <= 0 and self.transition_target == 0:
             self.transition_active = False
             self.next_location = None
             print("✨ Анимация перехода завершена")
+
 
     def change_location(self, новая_локация):
         print(f"🔴 change_location вызвана! Новая локация: {новая_локация}")
@@ -584,8 +588,6 @@ class Game:
             if not rect.collidepoint(pos):
                 continue
 
-            print(f"Кнопка: {action}")
-
             # ============================================================
             # 1. ОБЫСК (кнопка "й")
             # ============================================================
@@ -766,18 +768,14 @@ class Game:
             # ============================================================
             # 1.5. ПРОВЕРКА АКТИВНОСТИ ОКНА (САМЫЙ НАДЕЖНЫЙ СПОСОБ)
             # ============================================================
-            # Получаем ID активного окна в Windows
             active_window = user32.GetForegroundWindow()
-            # Получаем ID окна нашей игры
             game_window = pygame.display.get_wm_info().get('window', 0)
 
-            # Если активное окно не наше — ставим музыку на паузу
             if active_window != game_window:
                 if not getattr(self, '_music_paused', False):
                     pygame.mixer.music.pause()
                     self._music_paused = True
             else:
-                # Если вернулись в игру — снимаем с паузы
                 if getattr(self, '_music_paused', False):
                     pygame.mixer.music.unpause()
                     self._music_paused = False
@@ -791,6 +789,9 @@ class Game:
                 # --- Выход из игры ---
                 if event.type == pygame.QUIT:
                     self.игра_активна = False
+                    if getattr(self, '_music_paused', False):
+                        pygame.mixer.music.unpause()
+                        self._music_paused = False
 
                 # --- Клавиатура ---
                 elif event.type == pygame.KEYDOWN:
@@ -801,7 +802,6 @@ class Game:
                 elif event.type == pygame.MOUSEBUTTONDOWN:
                     if event.button == 1:
                         mouse_pos = pygame.mouse.get_pos()
-                        # ... (дальше ваш код обработки кликов) ...
 
                         # Режим "игра"
                         if self.режим == "игра":
@@ -811,11 +811,9 @@ class Game:
 
                         # Режим "эксплорейшн" (исследование данжей)
                         elif self.режим == "эксплорейшн":
-                            # Кнопка "ЗАБРАТЬ" на панели лута
                             if hasattr(self, 'loot_button') and self.loot_button.collidepoint(mouse_pos):
                                 close_loot_panel(self)
 
-                            # Кнопка выхода из леса
                             if hasattr(self, 'exploration_exit_button') and self.exploration_exit_button.collidepoint(
                                     mouse_pos):
                                 print("🚪 Выход из леса")
@@ -825,7 +823,6 @@ class Game:
                                 if hasattr(self, 'exploration_zone'):
                                     delattr(self, 'exploration_zone')
 
-                            # Кнопки действий (инвентарь, карта, навыки, сохранить, выход)
                             for action, rect in self.buttons:
                                 if rect.collidepoint(mouse_pos):
                                     print(f"🎯 Нажата кнопка в лесу: {action}")
@@ -853,7 +850,7 @@ class Game:
                                             self.игра_активна = False
                                     break
 
-                        # Остальные режимы (инвентарь, бой, торговля, карта и т.д.)
+                        # Остальные режимы
                         elif self.режим == "инвентарь":
                             handle_inventory_click(self, mouse_pos)
                         elif self.режим == "бой":
@@ -872,6 +869,68 @@ class Game:
                             self.handle_skills_click(mouse_pos)
                         elif self.режим == "сундук":
                             handle_chest_click(self, mouse_pos)
+
+                    # 👇 ПРАВЫЙ КЛИК — использовать/надеть предмет в инвентаре
+                    elif event.button == 3 and self.режим == "инвентарь":
+                        from ui.inventory_ui import handle_inventory_right_click
+                        handle_inventory_right_click(self, pygame.mouse.get_pos())
+
+                # --- Отпускание мыши (завершение drag & drop) ---
+                elif event.type == pygame.MOUSEBUTTONUP:
+                    if event.button == 1 and self.режим == "инвентарь":
+                        inv = self.inventory
+                        if inv.drag_item is not None:
+                            from ui.inventory_ui import get_slot_index_at, get_belt_slot_at
+                            from entities import items as предметы
+
+                            drop_pos = pygame.mouse.get_pos()
+                            handled = False
+
+                            # ===== DROP НА ПОЯС =====
+                            belt_index = get_belt_slot_at(self, drop_pos)
+                            if belt_index is not None:
+                                item = inv.drag_item
+                                данные = предметы.предметы.get(item, {})
+                                if данные.get("тип") in ("еда", "алхимия"):
+                                    if inv.add_to_belt(item):
+                                        inv.remove_item(item, 1)
+                                        self.add_to_log(f"{item} помещён на пояс")
+                                    else:
+                                        self.add_to_log("Пояс полон!")
+                                else:
+                                    self.add_to_log("На пояс можно только еду и зелья!")
+                                handled = True
+
+                            # ===== DROP НА СЛОТЫ ЭКИПИРОВКИ =====
+                            if not handled and hasattr(self,
+                                                       'equip_weapon_rect') and self.equip_weapon_rect.collidepoint(
+                                    drop_pos):
+                                успех, сообщение = inv.use_item(inv.drag_item)
+                                self.add_to_log(сообщение)
+                                handled = True
+                            elif not handled and hasattr(self,
+                                                         'equip_armor_rect') and self.equip_armor_rect.collidepoint(
+                                    drop_pos):
+                                успех, сообщение = inv.use_item(inv.drag_item)
+                                self.add_to_log(сообщение)
+                                handled = True
+                            elif not handled and hasattr(self,
+                                                         'equip_amulet_rect') and self.equip_amulet_rect.collidepoint(
+                                    drop_pos):
+                                успех, сообщение = inv.use_item(inv.drag_item)
+                                self.add_to_log(сообщение)
+                                handled = True
+
+                            # ===== DROP НА ОБЫЧНЫЙ СЛОТ =====
+                            if not handled:
+                                target_index = get_slot_index_at(self, drop_pos)
+                                if target_index is not None and target_index != inv.drag_from_index:
+                                    успех, сообщение = inv.merge_or_swap(inv.drag_from_index, target_index)
+                                    if успех and сообщение:
+                                        self.add_to_log(сообщение)
+
+                            inv.drag_item = None
+                            inv.drag_from_index = None
 
                 # --- Прокрутка колесиком ---
                 elif event.type == pygame.MOUSEWHEEL:
@@ -909,6 +968,13 @@ class Game:
             update_battle_animation(self)
 
             # ============================================================
+            # 5.5. ОБНОВЛЕНИЕ КРАФТА
+            # ============================================================
+            if getattr(self, 'крафт_активен', False):
+                from systems.crafting import обновить_крафт
+                обновить_крафт(self, 0.1)
+
+            # ============================================================
             # 6. ОТРИСОВКА (в зависимости от режима)
             # ============================================================
             if self.режим == "игра":
@@ -930,7 +996,7 @@ class Game:
 
             elif self.режим == "бой":
                 from systems.battle_system import update_battle_animations
-                update_battle_animations(self)  # <-- ОБНОВЛЯЕМ АНИМАЦИИ
+                update_battle_animations(self)
                 draw_battle(self)
                 draw_battle_start_animation(self)
 
@@ -967,7 +1033,33 @@ class Game:
             self.clock.tick(FPS)
 
     def _handle_scroll(self, y):
-        """Обработка прокрутки колесиком мыши (вынесено для читаемости)"""
+        """Обработка прокрутки колесиком мыши."""
+        mouse_pos = pygame.mouse.get_pos()
+
+        # ===== ПРОКРУТКА ЛОГОВ =====
+        if self.режим == "игра":
+            panel_x = 10
+            panel_y = HEIGHT - 200 - 10
+            panel_rect = pygame.Rect(panel_x, panel_y, 350, 200)
+
+            if panel_rect.collidepoint(mouse_pos):
+                from ui.widgets import разбить_текст_на_строки
+
+                max_text_width = 350 - 30
+                всего_строк = 0
+                for msg in self.log_messages:
+                    всего_строк += len(разбить_текст_на_строки(msg, max_text_width, self.font_small)) + 1
+
+                max_lines = (200 - 42 - 8) // 18
+                max_scroll = max(0, всего_строк - max_lines)
+
+                if max_scroll == 0:
+                    self.log_scroll = 0  # 👈 если листать нечего — сбрасываем
+                elif y > 0:
+                    self.log_scroll = min(max_scroll, self.log_scroll + 1)
+                else:
+                    self.log_scroll = max(0, self.log_scroll - 1)
+                return
 
         # ----- Торговля -----
         if self.режим == "торговля":
@@ -975,14 +1067,14 @@ class Game:
                 подсчёт = {}
                 for предмет in self.игрок["инвентарь"]:
                     подсчёт[предмет] = подсчёт.get(предмет, 0) + 1
-                max_scroll = max(0, len(подсчёт) - 7)
+                max_scroll = max(0, len(подсчёт) - 6)
                 if y > 0:
                     self.trade_scroll = max(0, self.trade_scroll - 1)
                 else:
                     self.trade_scroll = min(max_scroll, self.trade_scroll + 1)
 
             elif self.trade_mode == "buy":
-                max_scroll = max(0, len(self.trade_goods) - 7)
+                max_scroll = max(0, len(self.trade_goods) - 6)
                 if y > 0:
                     self.trade_scroll = max(0, self.trade_scroll - 1)
                 else:
@@ -1001,6 +1093,7 @@ class Game:
                 else:
                     self.craft_scroll = min(max_scroll, self.craft_scroll + 1)
 
+        # ----- Сундук -----
         elif self.режим == "сундук":
             from ui.chest_ui import get_chest_layout
             L = get_chest_layout()
@@ -1011,8 +1104,6 @@ class Game:
                 self.chest_scroll_left = 0
             if not hasattr(self, 'chest_scroll_right'):
                 self.chest_scroll_right = 0
-
-            mouse_pos = pygame.mouse.get_pos()
 
             if left_col.collidepoint(mouse_pos):
                 подсчёт = {}
@@ -1037,24 +1128,27 @@ class Game:
     def игрок_умер(self):
         """Обработка смерти игрока"""
 
+        # ===== ОСТАНАВЛИВАЕМ МУЗЫКУ =====
+        self.music.остановить_музыку()
+        pygame.mixer.stop()
+        print("🔇 Музыка остановлена из-за смерти игрока")
+
         # Показываем сообщение о смерти
         self.screen.fill(BLACK)
         text = font_large.render("ТЫ ПОГИБ В ЗАМКЕ...", True, BLOOD_RED)
         self.screen.blit(text, (WIDTH // 2 - text.get_width() // 2, HEIGHT // 2 - 50))
 
-        # Сообщение о возрождении
         respawn_text = font_medium.render("Возрождение в Убежище через 3 секунды...", True, WHITE)
         self.screen.blit(respawn_text, (WIDTH // 2 - respawn_text.get_width() // 2, HEIGHT // 2 + 20))
 
         pygame.display.flip()
         pygame.time.wait(3000)
 
-        # ===== НЕСОКРУШИМЫЙ (проверяем первым) =====
+        # ===== НЕСОКРУШИМЫЙ =====
         if "indestructible" in self.игрок.get("выученные_навыки", []) and not self.revive_used:
             self.revive_used = True
             лечение = int(self.игрок["макс_здоровье"] * 0.2)
             self.игрок["здоровье"] = лечение
-            # Возвращаемся в Убежище
             self.текущая_локация = "Убежище"
             self.режим = "игра"
             if hasattr(self, 'battle_log'):
@@ -1062,44 +1156,60 @@ class Game:
             self.add_to_log("💪 НЕСОКРУШИМЫЙ! Ты восстал с 20% здоровья!")
             время.пройти_время(60)
             print("💀 Игрок возродился благодаря Несокрушимому")
-            return  # не даём умереть по-обычному
+            return
 
         # ===== ОБЫЧНОЕ ВОЗРОЖДЕНИЕ =====
-        # 1. Возвращаемся в Холл
         self.текущая_локация = "Убежище"
 
-        # 2. Восстанавливаем здоровье (половину от максимума)
         self.игрок["здоровье"] = self.игрок["макс_здоровье"] // 2
         if self.игрок["здоровье"] < 1:
             self.игрок["здоровье"] = 1
         self.inventory.update_max_health()
 
-        # 3. Сбрасываем режим боя (если был)
+        # Сбрасываем режим
         self.режим = "игра"
 
-        # 4. Очищаем лог боя
+        # 👇 СБРОС ДАНЖА
+        self.in_dungeon = False
+        self.exploration_in_battle = False
+        if hasattr(self, 'exploration_zone'):
+            delattr(self, 'exploration_zone')
+
+        # 👇 СБРОС КРАФТА
+        self.крафт_активен = False
+        self.крафт_прогресс = 0
+        self.крафт_название = ""
+
+        # 👇 СБРОС БОЯ
+        if hasattr(self, 'battle'):
+            self.battle.battle_ended = True
+            self.battle.enemy_data = None
+            self.battle.enemy_health = 0
+            self.battle.victory_result = None
+
+        # 👇 СБРОС ФАЗЫ БОЯ
+        if hasattr(self, 'battle_phase'):
+            self.battle_phase = 'player_idle'
+
+        # Очищаем лог боя
         if hasattr(self, 'battle_log'):
             self.battle_log = []
 
-        # 5. Добавляем сообщение в лог событий
         self.add_to_log("Ты погиб и возродился в Убежище с половиной здоровья!")
-
-        # 6. Проходит время (1 час)
         время.пройти_время(60)
-
         print("💀 Игрок возродился в Убежище")
 
     def add_to_log(self, message):
         """Добавляет сообщение в лог событий"""
-        # ===== ПРОВЕРКА: ЕСЛИ log_messages НЕ СУЩЕСТВУЕТ — СОЗДАЁМ =====
         if not hasattr(self, 'log_messages'):
             self.log_messages = []
-            self.max_log_messages = 20
-        # ==============================================================
+            self.max_log_messages = 50
 
         self.log_messages.append(message)
         if len(self.log_messages) > self.max_log_messages:
             self.log_messages.pop(0)
+
+        self.log_scroll = 0  # 👈 СБРОС ПРОКРУТКИ (чтобы новое сообщение было видно)
         print(f" Лог: {message}")
 
     def _пересчитать_пассивные_бонусы(self):

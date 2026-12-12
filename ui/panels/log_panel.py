@@ -4,12 +4,12 @@ from ui.widgets import разбить_текст_на_строки
 
 
 def draw_log_panel(game):
-    """Отрисовка панели событий с обрезкой по высоте."""
-    # Параметры панели (адаптивные под экран)
+    """Отрисовка панели событий с переносом строк и прокруткой."""
+    # Параметры панели
     panel_width = 350
     panel_height = 200
     panel_x = 10
-    panel_y = HEIGHT - panel_height - 10  # Прижато к левому нижнему углу
+    panel_y = HEIGHT - panel_height - 10
 
     # ===== ФОН =====
     panel_surface = pygame.Surface((panel_width, panel_height), pygame.SRCALPHA)
@@ -51,33 +51,33 @@ def draw_log_panel(game):
     # Максимальное количество строк, которое влезает
     max_lines = (text_end_y - text_start_y) // line_height
 
-    # 1. Разбиваем все сообщения на строки
+    # 1. Разбиваем ВСЕ сообщения на строки
     все_строки = []
     for msg in game.log_messages:
         строки_сообщения = разбить_текст_на_строки(msg, max_text_width, game.font_small)
-        # Отделяем сообщения пустой строкой для читаемости
-        все_строки.append(строки_сообщения)
+        for строка in строки_сообщения:
+            все_строки.append(строка)
+        все_строки.append("")  # Отступ между сообщениями
 
-    # 2. Разворачиваем с конца (последние сообщения важнее)
-    # и собираем плоский список строк
-    flat_lines = []
-    for строки_сообщения in reversed(все_строки):
-        # Внутри сообщения строки должны идти в прямом порядке
-        for строка in reversed(строки_сообщения):
-            flat_lines.append(строка)
-        flat_lines.append("")  # Отступ между сообщениями
+    # 2. Прокрутка (game.log_scroll — сдвиг от конца)
+    total = len(все_строки)
+    if total > max_lines:
+        # Ограничиваем прокрутку
+        max_scroll = total - max_lines
+        game.log_scroll = max(0, min(game.log_scroll, max_scroll))
 
-    # 3. Берём только те, что влезают
-    visible_lines = flat_lines[:max_lines]
+        start = max_scroll - game.log_scroll
+        end = start + max_lines
+        visible_lines = все_строки[start:end]
+    else:
+        game.log_scroll = 0
+        visible_lines = все_строки
 
-    # 4. Рисуем снизу вверх, но теперь мы знаем точное количество
-    # Чтобы текст не прилипал к заголовку, начинаем рисовать с конца
-    y = text_end_y
-
-    for i in range(len(visible_lines) - 1, -1, -1):
-        line = visible_lines[i]
-        if line:  # Если это не пустая строка-разделитель
-            # Определяем цвет (по ключевым словам)
+    # 3. Рисуем СВЕРХУ ВНИЗ
+    y = text_start_y
+    for line in visible_lines:
+        if line:
+            # Определяем цвет
             color = WHITE
             if "День" in line or "Наступил" in line:
                 color = GOLD
@@ -91,4 +91,20 @@ def draw_log_panel(game):
             msg_surface = game.font_small.render(line, True, color)
             game.screen.blit(msg_surface, (panel_x + 15, y))
 
-        y -= line_height
+        y += line_height
+
+    # ===== ИНДИКАТОР ПРОКРУТКИ =====
+    if total > max_lines:
+        # Полоса прокрутки справа
+        track_x = panel_x + panel_width - 8
+        track_y = text_start_y
+        track_h = text_end_y - text_start_y
+
+        pygame.draw.rect(game.screen, (30, 30, 45), (track_x, track_y, 4, track_h), border_radius=2)
+
+        thumb_h = max(20, int(track_h * max_lines / total))
+        max_scroll = total - max_lines
+        progress = (max_scroll - game.log_scroll) / max_scroll if max_scroll else 0
+        thumb_y = track_y + int((track_h - thumb_h) * progress)
+
+        pygame.draw.rect(game.screen, GOLD, (track_x, thumb_y, 4, thumb_h), border_radius=2)

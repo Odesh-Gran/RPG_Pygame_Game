@@ -74,6 +74,19 @@ def _draw_scrollbar(surface, track_rect, scroll, total, visible):
                      border_radius=4)
 
 
+# ===== Хелпер: словарь инвентаря из InventorySystem =====
+
+def _get_inventory_dict(game):
+    """Возвращает {item: count} из слотов (учитывает стеки)."""
+    if hasattr(game, 'inventory') and game.inventory is not None:
+        return game.inventory.get_inventory_dict()
+    # fallback для тестов без inventory
+    результат = {}
+    for предмет in game.игрок.get("инвентарь", []):
+        результат[предмет] = результат.get(предмет, 0) + 1
+    return результат
+
+
 # ===== Основная отрисовка =====
 
 def draw_chest(game):
@@ -109,10 +122,10 @@ def draw_chest(game):
                      (panel_rect.right - 40, panel_rect.y + 55), 1)
 
     # ===== Данные =====
-    инвентарь_словарь = {}
-    for предмет in game.игрок["инвентарь"]:
-        инвентарь_словарь[предмет] = инвентарь_словарь.get(предмет, 0) + 1
+    # 👇 Инвентарь — из слотов (учитывает стеки)
+    инвентарь_словарь = _get_inventory_dict(game)
 
+    # Сундук — плоский список, группируем
     сундук_словарь = {}
     for предмет in game.chest_inventory:
         сундук_словарь[предмет] = сундук_словарь.get(предмет, 0) + 1
@@ -143,7 +156,6 @@ def draw_chest(game):
 
     def draw_column(items_dict, scroll, side, col_rect):
         """Рисует одну колонку с обрезкой и скроллом."""
-        # Маска-обрезка, чтобы ничего не выходило за границы
         clip = game.screen.get_clip()
         game.screen.set_clip(col_rect)
 
@@ -151,7 +163,7 @@ def draw_chest(game):
             empty = game.font_small.render("— пусто —", True, GRAY)
             game.screen.blit(empty, (col_rect.x + 10, list_top + 15))
             game.screen.set_clip(clip)
-            return
+            return 0
 
         items = list(items_dict.items())
         total = len(items)
@@ -174,8 +186,7 @@ def draw_chest(game):
                 pygame.draw.rect(game.screen, (22, 22, 38), row_rect, border_radius=6)
                 pygame.draw.rect(game.screen, (45, 45, 65), row_rect, 1, border_radius=6)
 
-            # Маркер-точка
-            marker_x = row_rect.x + 14 if side == 'left' else row_rect.x + 14
+            marker_x = row_rect.x + 14
             marker_color = (120, 180, 255) if side == 'left' else GOLD
             pygame.draw.circle(game.screen, marker_color,
                                (marker_x, row_rect.centery), 4)
@@ -202,12 +213,10 @@ def draw_chest(game):
 
         game.screen.set_clip(clip)
 
-        # Скроллбар справа от колонки
         if total > visible_rows:
             track = pygame.Rect(col_rect.right + 4, list_top, 6, list_h)
             _draw_scrollbar(game.screen, track, scroll, total, visible_rows)
 
-        # Возвращаем актуальное значение (на случай, если обрезали)
         return scroll
 
     # Левая колонка
@@ -251,15 +260,19 @@ def handle_chest_click(game, pos):
             if rect.collidepoint(pos):
                 if action == "to_chest":
                     if game.inventory.has_item(предмет):
-                        game.inventory.remove_item(предмет)
+                        game.inventory.remove_item(предмет, 1)
                         game.chest_inventory.append(предмет)
                         game.add_to_log(f"📦 {предмет} перемещён в сундук")
 
                 elif action == "to_inventory":
                     if предмет in game.chest_inventory:
                         game.chest_inventory.remove(предмет)
-                        game.inventory.add_item(предмет)
-                        game.add_to_log(f"📦 {предмет} взят из сундука")
+                        if game.inventory.add_item(предмет, 1):
+                            game.add_to_log(f"📦 {предмет} взят из сундука")
+                        else:
+                            # Инвентарь полон — вернуть в сундук
+                            game.chest_inventory.append(предмет)
+                            game.add_to_log("Нет места в инвентаре!")
 
                 return
 
@@ -268,7 +281,7 @@ def handle_chest_scroll(game, event):
     """Обработка колеса мыши в окне сундука.
 
     Вызывать из главного цикла при event.type == pygame.MOUSEWHEEL,
-    когда game.режим == 'сундук' (или как у вас называется).
+    когда game.режим == 'сундук'.
     """
     if not hasattr(game, 'chest_scroll_left'):
         game.chest_scroll_left = 0
@@ -277,35 +290,16 @@ def handle_chest_scroll(game, event):
 
     mouse_pos = pygame.mouse.get_pos()
 
-    # Определяем, над какой колонкой находится курсор
-    # Нужны те же геометрии, что и в draw_chest — проще всего восстановить
-    panel_w = min(980, WIDTH - 80)
-    panel_h = min(620, HEIGHT - 80)
-    panel_rect = pygame.Rect(
-        (WIDTH - panel_w) // 2,
-        (HEIGHT - panel_h) // 2,
-        panel_w, panel_h
-    )
+    layout = get_chest_layout()
+    left_col = layout["left_col"]
+    right_col = layout["right_col"]
+    visible_rows = layout["visible_rows"]
 
-    col_gap = 20
-    col_w = (panel_rect.width - 60 - col_gap) // 2
-    header_y = panel_rect.y + 75
-    left_col = pygame.Rect(panel_rect.x + 30, header_y + 50, col_w,
-                           panel_rect.bottom - 30 - 46 - (header_y + 50))
-    right_col = pygame.Rect(panel_rect.x + 30 + col_w + col_gap, header_y + 50,
-                            col_w, left_col.height)
-
-    # Кол-во строк, которые влезают
-    row_h = 38
-    visible_rows = max(1, left_col.height // row_h)
-
-    # Прокрутка
-    delta = -event.y  # колесо вверх = -1 → хотим scroll-1
+    delta = -event.y
 
     if left_col.collidepoint(mouse_pos):
-        инвентарь = {}
-        for п in game.игрок["инвентарь"]:
-            инвентарь[п] = инвентарь.get(п, 0) + 1
+        # 👇 из слотов
+        инвентарь = _get_inventory_dict(game)
         max_scroll = max(0, len(инвентарь) - visible_rows)
         game.chest_scroll_left = max(0, min(game.chest_scroll_left + delta, max_scroll))
     elif right_col.collidepoint(mouse_pos):
@@ -319,7 +313,7 @@ def handle_chest_scroll(game, event):
 def get_chest_layout():
     """Возвращает словарь с геометрией окна сундука.
 
-    Используется и в draw_chest, и в _handle_scroll — чтобы не дублировать.
+    Используется и в draw_chest, и в handle_chest_scroll — чтобы не дублировать.
     """
     panel_w = min(980, WIDTH - 80)
     panel_h = min(620, HEIGHT - 80)
