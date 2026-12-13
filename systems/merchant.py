@@ -58,6 +58,32 @@
 }
 
 
+def _update_money_quests(game):
+    """Обновляет ежедневные квесты типа «монеты» после изменения баланса."""
+    if not hasattr(game, 'quest_system') or not hasattr(game, 'игрок'):
+        print("   ⚠️ _update_money_quests: нет quest_system или игрока")
+        return
+    if "ежедневные_квесты" not in game.игрок:
+        print("   ⚠️ _update_money_quests: нет ежедневные_квесты")
+        return
+
+    монет = game.игрок.get('монета', 0)
+    квесты = game.игрок.get('ежедневные_квесты', [])
+    print(f"   💰 _update_money_quests: монет={монет}, квесты={квесты}")
+
+    завершенные = game.quest_system.обновить_ежедневный_прогресс(
+        game.игрок, "монеты", None,
+        inventory=getattr(game, 'inventory', None),
+    )
+
+    if завершенные:
+        for квест_id in завершенные:
+            for q in game.quest_system.ежедневные_квесты:
+                if q.get("id") == квест_id:
+                    game.add_to_log(f"📅 Ежедневный квест выполнен: {q['название']}")
+                    break
+
+
 def trade_buy_item(game, предмет, количество):
     """Купить предметы (безлимитная версия, с проверкой места в инвентаре)."""
     if предмет not in game.trade_goods:
@@ -73,7 +99,7 @@ def trade_buy_item(game, предмет, количество):
         game.add_to_log(f"Нужно {общая_цена} монет!")
         return
 
-    # 👇 Покупаем по одному, считаем, сколько влезло
+    # Покупаем по одному, считаем, сколько влезло
     куплено = 0
     потрачено = 0
     for _ in range(можно_купить):
@@ -88,6 +114,9 @@ def trade_buy_item(game, предмет, количество):
 
     game.игрок['монета'] = монеты - потрачено
 
+    # Обновляем квесты «монеты»
+    _update_money_quests(game)
+
     if куплено == можно_купить:
         game.add_to_log(f"Куплено {куплено} {предмет} за {потрачено}!")
     else:
@@ -96,7 +125,6 @@ def trade_buy_item(game, предмет, количество):
 
 def trade_sell_item(game, предмет, количество, цена):
     """Продать предметы (с проверкой по слотам)."""
-    # 👇 считаем из слотов, а не из кэша
     есть = game.inventory.count_item(предмет)
     if есть <= 0:
         return
@@ -105,11 +133,13 @@ def trade_sell_item(game, предмет, количество, цена):
     if можно_продать == 0:
         return
 
-    # 👇 remove_item с count, а не цикл
     if not game.inventory.remove_item(предмет, можно_продать):
         return
 
     выручка = можно_продать * цена
     game.игрок['монета'] = game.игрок.get('монета', 0) + выручка
+
+    # Обновляем квесты «монеты»
+    _update_money_quests(game)
 
     game.add_to_log(f"Продано {можно_продать} {предмет} за {выручка} монет!")

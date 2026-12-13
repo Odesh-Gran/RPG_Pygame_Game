@@ -201,7 +201,7 @@ class InventorySystem:
     def merge_or_swap(self, i1, i2):
         """Drop одного стека на другой: если предмет тот же — сливаем, иначе меняем местами.
 
-        Возвращает (успех, сообщение).
+        Всегда возвращает (успех: bool, сообщение: str).
         """
         слоты = self.player["слоты"]
         if i1 == i2 or not (0 <= i1 < len(слоты) and 0 <= i2 < len(слоты)):
@@ -214,7 +214,7 @@ class InventorySystem:
         if s2 is None:
             слоты[i2], слоты[i1] = s1, None
             self._sync_inventory()
-            return True, f"Перемещено: {i1} → {i2}"
+            return True, f"Перемещено: {i1} → {i2}"  # ✅ кортеж
 
         item1, count1 = s1
         item2, count2 = s2
@@ -234,7 +234,7 @@ class InventorySystem:
         # Иначе — меняем местами
         слоты[i1], слоты[i2] = слоты[i2], слоты[i1]
         self._sync_inventory()
-        return True, f"Перемещено: {i1} → {i2}"
+        return True, f"Перемещено: {i1} → {i2}"  # ✅ кортеж
 
     # ==========================================================================
     #  ИСПОЛЬЗОВАНИЕ

@@ -348,8 +348,7 @@ def draw_skill_buttons(game):
 
     slot_size = 64
     spacing = 10
-    # Показываем все активные навыки, но не больше, чем влезает в экран
-    max_slots = min(len(активные_навыки), 8)  # до 8 слотов
+    max_slots = min(len(активные_навыки), 8)
     panel_w = max_slots * (slot_size + spacing) + 10
     panel_h = slot_size + 50
 
@@ -368,12 +367,23 @@ def draw_skill_buttons(game):
         y = panel_y + 40
         slot_rect = pygame.Rect(x, y, slot_size, slot_size)
 
+        skill_id = skill.get("id", "")
         стоимость = skill.get("стоимость_маны", 0)
         маны_хватает = game.игрок.get("мана", 0) >= стоимость
-        hover = slot_rect.collidepoint(mouse_pos) and маны_хватает
+
+        # КД
+        кд_текущий = game.battle.skill_cooldowns.get(skill_id, 0) if hasattr(game.battle, 'skill_cooldowns') else 0
+        на_кд = кд_текущий > 0
+
+        # Доступен, если хватает маны И не на КД
+        доступен = маны_хватает and not на_кд
+        hover = slot_rect.collidepoint(mouse_pos) and доступен
 
         # Фон слота
-        if маны_хватает:
+        if на_кд:
+            bg = (30, 30, 45)
+            border = (80, 80, 80)
+        elif маны_хватает:
             bg = (40, 45, 70) if not hover else (60, 65, 95)
             border = GOLD
         else:
@@ -383,23 +393,34 @@ def draw_skill_buttons(game):
         pygame.draw.rect(game.screen, bg, slot_rect, border_radius=6)
         pygame.draw.rect(game.screen, border, slot_rect, 2, border_radius=6)
 
-        # ===== ЗАГРУЖАЕМ ИКОНКУ ИЗ КЭША =====
-        skill_id = skill.get("id", "")
-
+        # Иконка
         if skill_id in game.skill_icons_cache:
-            # Берем уже загруженную и отмасштабированную иконку
             icon = game.skill_icons_cache[skill_id]
         else:
-            # Если нет в кэше, рисуем заглушку (кружочек)
             skill_type = skill.get("эффект", "damage")
             icon = _create_skill_icon_1(skill_type)
             icon = pygame.transform.scale(icon, (slot_size - 16, slot_size - 16))
 
+        # Затемняем иконку при КД
+        if на_кд:
+            icon = icon.copy()
+            icon.set_alpha(80)
+
         game.screen.blit(icon, (x + 8, y + 8))
 
         # Номер
-        num = game.font_tiny.render(str(i + 1), True, GOLD if маны_хватает else GRAY)
+        num = game.font_tiny.render(str(i + 1), True, GOLD if доступен else GRAY)
         game.screen.blit(num, (x + 4, y + 2))
+
+        # КД поверх слота
+        if на_кд:
+            overlay = pygame.Surface((slot_size, slot_size), pygame.SRCALPHA)
+            overlay.fill((0, 0, 0, 140))
+            game.screen.blit(overlay, (x, y))
+
+            кд_текст = game.font_medium.render(str(кд_текущий), True, (255, 200, 80))
+            game.screen.blit(кд_текст, (x + slot_size // 2 - кд_текст.get_width() // 2,
+                                        y + slot_size // 2 - кд_текст.get_height() // 2))
 
         # MP
         if стоимость > 0:
@@ -409,7 +430,10 @@ def draw_skill_buttons(game):
 
         # Тултип
         if slot_rect.collidepoint(mouse_pos):
-            tip = game.font_small.render(skill["название"], True, WHITE)
+            tip_text = skill["название"]
+            if на_кд:
+                tip_text += f" (КД: {кд_текущий})"
+            tip = game.font_small.render(tip_text, True, WHITE)
             tip_bg = pygame.Surface((tip.get_width() + 16, 26), pygame.SRCALPHA)
             tip_bg.fill((10, 10, 20, 240))
             pygame.draw.rect(tip_bg, GOLD, tip_bg.get_rect(), 1, border_radius=4)
@@ -418,7 +442,8 @@ def draw_skill_buttons(game):
             game.screen.blit(tip_bg, (tx - 8, ty - 2))
             game.screen.blit(tip, (tx, ty))
 
-        game.battle_skill_buttons.append((skill["id"], slot_rect))
+        # В кнопки добавляем, даже если на КД — чтобы клик давал сообщение «на перезарядке»
+        game.battle_skill_buttons.append((skill_id, slot_rect))
 
 
 # ===== ПОЯС =====

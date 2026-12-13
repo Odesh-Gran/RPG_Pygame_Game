@@ -21,7 +21,7 @@ def upgrade_skill(game, skill_key):
 
 
 def learn_skill(game, skill_id):
-    """Изучение нового навыка"""
+    """Изучение нового навыка с проверкой зависимостей."""
     print(f"\n📚 LEARN_SKILL вызвана! skill_id: {skill_id}")
 
     skill = SkillLoader.get_skill_by_id(game.skills_data, skill_id)
@@ -33,9 +33,23 @@ def learn_skill(game, skill_id):
     print(f"   Тип: {skill.get('тип')}")
     print(f"   Эффект: {skill.get('эффект')}")
     print(f"   Значение: {skill.get('значение')}")
+    print(f"   Зависимости: {skill.get('зависимости', [])}")
+    print(f"   КД: {skill.get('кд', 0)}")
 
     if skill_id in game.игрок.get("выученные_навыки", []):
         game.add_to_log(f"❌ Уже выучено!")
+        return
+
+    # 👇 ПРОВЕРКА ЗАВИСИМОСТЕЙ
+    зависимости = skill.get("зависимости", [])
+    выученные = game.игрок.get("выученные_навыки", [])
+    недостающие = [dep for dep in зависимости if dep not in выученные]
+    if недостающие:
+        названия = []
+        for dep in недостающие:
+            dep_skill = SkillLoader.get_skill_by_id(game.skills_data, dep)
+            названия.append(dep_skill.get("название", dep) if dep_skill else dep)
+        game.add_to_log(f"❌ Сначала изучи: {', '.join(названия)}")
         return
 
     if game.игрок.get("очки_навыков", 0) <= 0:
@@ -52,29 +66,12 @@ def learn_skill(game, skill_id):
     # ===== ПРИМЕНЯЕМ ЭФФЕКТ НАВЫКА (ЕСЛИ ПАССИВНЫЙ) =====
     if skill["тип"] == "пассивный":
         print(f"   → Применяем пассивный навык!")
+        if hasattr(game, '_пересчитать_пассивные_бонусы'):
+            game._пересчитать_пассивные_бонусы()
+            print(f"   ✅ Пассивные бонусы пересчитаны")
 
-        # ИСПОЛЬЗУЕМ СУЩЕСТВУЮЩУЮ ФУНКЦИЮ из player.py
-        from entities.player import игрок as глобальный_игрок, добавить_пассивный_бонус
-
-        # Синхронизация
-        глобальный_игрок.update(game.игрок)
-
-        # Применяем эффект
         эффект = skill.get('эффект', '')
-        значение = skill.get('значение', 0)
-
-        if эффект:
-            добавить_пассивный_бонус(эффект, значение)
-            print(f"   ✅ Применён бонус: {эффект} +{значение}")
-
-            # Обновляем здоровье если нужно
-            if эффект in ['здоровье', 'hp_bonus', 'стойкость', 'endurance_bonus']:
-                game.inventory.update_max_health()
-        else:
-            print(f"   ⚠️ У навыка нет эффекта!")
-
-        # Синхронизация обратно
-        game.игрок.update(глобальный_игрок)
-
+        if эффект in ('здоровье', 'hp_bonus', 'стойкость', 'endurance_bonus'):
+            game.inventory.update_max_health()
     else:
         print(f"   → Навык НЕ пассивный (тип: {skill['тип']})")

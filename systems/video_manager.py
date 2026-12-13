@@ -29,7 +29,6 @@ class VideoManager:
             game.description_timer = 0
             game.режим = "игра"
 
-            # Включаем музыку сразу при ошибке
             if game.текущая_локация != "меню" and game.music.есть_музыка(game.текущая_локация):
                 game.music.переключить_плейлист(game.текущая_локация, game.игра_загружена)
             else:
@@ -50,7 +49,6 @@ class VideoManager:
             game.show_description = True
             game.description_timer = 0
 
-            # Импортируем время здесь, чтобы не было циклических импортов
             from systems import time_system as время
             время.пройти_время(5)
 
@@ -59,18 +57,35 @@ class VideoManager:
             self.video_transition_active = False
             game.режим = "игра"
 
-            # Обновляем ежедневные квесты
-            print(f"   📍 Текущая локация: {game.текущая_локация}")
             if hasattr(game, 'quest_system') and hasattr(game, 'игрок'):
+                inv = getattr(game, 'inventory', None)
+                print(f"   📍 Текущая локация: {game.текущая_локация}")
+
+                # ===== ОСНОВНЫЕ КВЕСТЫ (посетить) =====
+                print(f"   🔄 ВЫЗЫВАЕМ обновить_прогресс(посетить, {game.текущая_локация})")
+                завершенные_основные = game.quest_system.обновить_прогресс(
+                    game.игрок,
+                    "посетить",
+                    game.текущая_локация,
+                    inventory=inv,
+                )
+                print(f"   📊 Основные завершены: {завершенные_основные}")
+                if завершенные_основные:
+                    for квест_id in завершенные_основные:
+                        квест = game.quest_system.получить_квест(квест_id)
+                        if квест:
+                            game.add_to_log(f"📜 Квест выполнен: {квест['название']}")
+
+                # ===== ЕЖЕДНЕВНЫЕ КВЕСТЫ (посетить) =====
                 if "ежедневные_квесты" in game.игрок:
                     print(f"   🔄 ВЫЗЫВАЕМ обновить_ежедневный_прогресс(посетить, {game.текущая_локация})")
                     завершенные = game.quest_system.обновить_ежедневный_прогресс(
                         game.игрок,
                         "посетить",
                         game.текущая_локация,
-                        inventory=getattr(game, 'inventory', None),
+                        inventory=inv,
                     )
-                    print(f"   📊 Результат: {завершенные}")
+                    print(f"   📊 Ежедневные завершены: {завершенные}")
                     if завершенные:
                         for квест_id in завершенные:
                             for q in game.quest_system.ежедневные_квесты:
@@ -82,7 +97,6 @@ class VideoManager:
             else:
                 print("   ❌ Нет quest_system или игрока!")
 
-            # Включаем музыку
             if game.текущая_локация != "меню" and game.music.есть_музыка(game.текущая_локация):
                 game.music.переключить_плейлист(game.текущая_локация, game.игра_загружена)
             else:

@@ -1,0 +1,27 @@
+[33mcommit 7f073ebc996811118f079801b494d73f4d7577da[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m
+Author: Odesh-Gran <assasin2325@mail.ru>
+Date:   Sun Dec 13 01:29:19 2026 +0400
+
+    нвентарь на слотах со стеками + пояс без стеков
+
+ entities/enemies.py         | 116 [32m+++++++[m[31m----[m
+ entities/items.py           | 205 [32m+++++++++++[m[31m-------[m
+ entities/locations.py       |  30 [32m++[m[31m-[m
+ entities/player.py          |  12 [32m+[m[31m-[m
+ gui_game.py                 | 176 [32m+++++++++++++[m[31m---[m
+ systems/battle_system.py    | 270 [32m+++++++++++++++++++[m[31m-----[m
+ systems/classes.py          |  32 [32m+[m[31m--[m
+ systems/crafting.py         | 273 [32m++++++++++++++++++[m[31m------[m
+ systems/inventory_system.py | 491 [32m++++++++++++++++++++++++++++++[m[31m--------------[m
+ systems/merchant.py         |  89 [32m++++[m[31m----[m
+ systems/quest_system.py     |  25 [32m++[m[31m-[m
+ systems/search_system.py    |   3 [32m+[m[31m-[m
+ systems/video_manager.py    |   3 [32m+[m[31m-[m
+ ui/battle_ui.py             |   3 [32m+[m[31m-[m
+ ui/chest_ui.py              |  74 [32m+++[m[31m----[m
+ ui/crafting_ui.py           |  80 [32m++++++[m[31m--[m
+ ui/inventory_ui.py          | 352 [32m++++++++++++++++++[m[31m-------------[m
+ ui/panels/log_panel.py      |  72 [32m++++[m[31m---[m
+ ui/trade_ui.py              |  38 [32m++[m[31m--[m
+ ui/widgets.py               |  31 [32m++[m[31m-[m
+ 20 files changed, 1626 insertions(+), 749 deletions(-)
