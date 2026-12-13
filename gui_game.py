@@ -1229,6 +1229,7 @@ class Game:
         self.игрок["защита_бонус"] = 0
         self.игрок["counter_chance"] = 0
         self.игрок["revive_hp"] = 0
+        self.игрок["heal_on_kill_bonus"] = 0
 
         # Проходим по всем выученным навыкам
         выученные = self.игрок.get("выученные_навыки", [])
@@ -1272,6 +1273,11 @@ class Game:
                     self.игрок["revive_hp"] = старое + значение
                     print(f"      ✅ Возрождение: {старое} -> {self.игрок['revive_hp']}%")
 
+                elif эффект == "heal_on_kill":
+                    старое = self.игрок.get("heal_on_kill_bonus", 0)
+                    self.игрок["heal_on_kill_bonus"] = старое + значение
+                    print(f"      ✅ Лечение при убийстве: {старое} -> {self.игрок['heal_on_kill_bonus']}%")
+
                 else:
                     print(f"      ⚠️ Неизвестный эффект: {эффект}")
 
@@ -1280,6 +1286,7 @@ class Game:
         print(f"   Защита бонус: {self.игрок.get('защита_бонус', 0)}")
         print(f"   Шанс контратаки: {self.игрок.get('counter_chance', 0)}%")
         print(f"   Возрождение: {self.игрок.get('revive_hp', 0)}%")
+        print(f"   Лечение при убийстве: {self.игрок.get('heal_on_kill_bonus', 0)}%")
         print("=" * 50)
 
 
@@ -1317,7 +1324,7 @@ if __name__ == "__main__":
             token = login_window.run()
 
             if not token:
-                print("❌ Вход не выполнен. Выход.")
+                print("Вход не выполнен. Выход.")
                 pygame.quit()
                 sys.exit()
 
