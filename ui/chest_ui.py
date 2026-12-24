@@ -1,8 +1,22 @@
 import pygame
 from config import *
+from ui.widgets import play_ui_sound
 
 
 # ===== Вспомогательные =====
+
+def _hover_sound(game, key, is_hover):
+    """Проигрывает hover-звук при входе курсора на элемент."""
+    if not hasattr(game, '_hover_rects'):
+        game._hover_rects = set()
+    was_hover = key in game._hover_rects
+    if is_hover and not was_hover:
+        play_ui_sound("hover", volume=0.35)
+    if is_hover:
+        game._hover_rects.add(key)
+    else:
+        game._hover_rects.discard(key)
+
 
 def _draw_panel(surface, rect, fill_top=(20, 22, 40), fill_bottom=(12, 13, 26),
                 border=GOLD, radius=8):
@@ -80,7 +94,6 @@ def _get_inventory_dict(game):
     """Возвращает {item: count} из слотов (учитывает стеки)."""
     if hasattr(game, 'inventory') and game.inventory is not None:
         return game.inventory.get_inventory_dict()
-    # fallback для тестов без inventory
     результат = {}
     for предмет in game.игрок.get("инвентарь", []):
         результат[предмет] = результат.get(предмет, 0) + 1
@@ -90,7 +103,7 @@ def _get_inventory_dict(game):
 # ===== Основная отрисовка =====
 
 def draw_chest(game):
-    """Окно сундука: по центру, без эмодзи, с прокруткой колёсиком."""
+    """Окно сундука: по центру, с прокруткой колёсиком."""
     if not hasattr(game, 'chest_inventory'):
         game.chest_inventory = []
     if not hasattr(game, 'chest_scroll_left'):
@@ -98,12 +111,10 @@ def draw_chest(game):
     if not hasattr(game, 'chest_scroll_right'):
         game.chest_scroll_right = 0
 
-    # Затемнение
     overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
     overlay.fill((0, 0, 0, 200))
     game.screen.blit(overlay, (0, 0))
 
-    # ===== Панель по центру =====
     panel_w = min(980, WIDTH - 80)
     panel_h = min(620, HEIGHT - 80)
     panel_rect = pygame.Rect(
@@ -113,7 +124,6 @@ def draw_chest(game):
     )
     _draw_panel(game.screen, panel_rect)
 
-    # Заголовок (без эмодзи)
     title = game.font_large.render("СУНДУК", True, GOLD)
     game.screen.blit(title, (panel_rect.centerx - title.get_width() // 2,
                              panel_rect.y + 15))
@@ -121,16 +131,12 @@ def draw_chest(game):
                      (panel_rect.x + 40, panel_rect.y + 55),
                      (panel_rect.right - 40, panel_rect.y + 55), 1)
 
-    # ===== Данные =====
-    # 👇 Инвентарь — из слотов (учитывает стеки)
     инвентарь_словарь = _get_inventory_dict(game)
 
-    # Сундук — плоский список, группируем
     сундук_словарь = {}
     for предмет in game.chest_inventory:
         сундук_словарь[предмет] = сундук_словарь.get(предмет, 0) + 1
 
-    # ===== Заголовки колонок =====
     col_gap = 20
     col_w = (panel_rect.width - 60 - col_gap) // 2
     header_y = panel_rect.y + 75
@@ -144,7 +150,6 @@ def draw_chest(game):
     _draw_column_header(game.screen, right_header,
                         f"СУНДУК  ({total_chest})", game.font_medium)
 
-    # ===== Область списков =====
     list_top = header_y + 50
     back_h = 46
     list_bottom = panel_rect.bottom - back_h - 30
@@ -179,6 +184,8 @@ def draw_chest(game):
             row_rect = pygame.Rect(col_rect.x, y, col_rect.width, row_h - 6)
 
             hover = row_rect.collidepoint(pygame.mouse.get_pos())
+            _hover_sound(game, ("chest_row", side, предмет), hover)
+
             if hover:
                 pygame.draw.rect(game.screen, (45, 40, 30), row_rect, border_radius=6)
                 pygame.draw.rect(game.screen, (100, 85, 50), row_rect, 1, border_radius=6)
@@ -206,8 +213,11 @@ def draw_chest(game):
                 direction = "<"
                 action = "to_inventory"
 
+            btn_hover = btn_rect.collidepoint(pygame.mouse.get_pos())
+            _hover_sound(game, ("chest_arrow", action, предмет), btn_hover)
+
             _draw_arrow_button(game.screen, btn_rect, direction, game.font_small,
-                               hover=btn_rect.collidepoint(pygame.mouse.get_pos()))
+                               hover=btn_hover)
             game.chest_inventory_items.append((action, предмет, btn_rect))
             y += row_h
 
@@ -219,28 +229,25 @@ def draw_chest(game):
 
         return scroll
 
-    # Левая колонка
     left_col = pygame.Rect(left_header.x, list_top, col_w, list_h)
     game.chest_scroll_left = draw_column(
         инвентарь_словарь, game.chest_scroll_left, 'left', left_col
     ) or 0
 
-    # Правая колонка
     right_col = pygame.Rect(right_header.x, list_top, col_w, list_h)
     game.chest_scroll_right = draw_column(
         сундук_словарь, game.chest_scroll_right, 'right', right_col
     ) or 0
 
-    # Разделитель
     mid_x = panel_rect.centerx
     pygame.draw.line(game.screen, (70, 60, 40),
                      (mid_x, list_top), (mid_x, list_bottom), 1)
 
-    # ===== Кнопка НАЗАД =====
     back_rect = pygame.Rect(panel_rect.centerx - 100,
                             panel_rect.bottom - back_h - 15, 200, back_h)
-    _draw_back_button(game.screen, back_rect, game.font_medium,
-                      hover=back_rect.collidepoint(pygame.mouse.get_pos()))
+    back_hover = back_rect.collidepoint(pygame.mouse.get_pos())
+    _hover_sound(game, ("chest_back",), back_hover)
+    _draw_back_button(game.screen, back_rect, game.font_medium, hover=back_hover)
     game.chest_back = back_rect
 
 
@@ -252,25 +259,26 @@ def handle_chest_click(game, pos):
         game.chest_inventory = []
 
     if hasattr(game, 'chest_back') and game.chest_back.collidepoint(pos):
+        play_ui_sound("click", volume=0.5)
         game.режим = "игра"
         return
 
     if hasattr(game, 'chest_inventory_items'):
         for action, предмет, rect in game.chest_inventory_items:
             if rect.collidepoint(pos):
+                play_ui_sound("click", volume=0.5)
                 if action == "to_chest":
                     if game.inventory.has_item(предмет):
                         game.inventory.remove_item(предмет, 1)
                         game.chest_inventory.append(предмет)
-                        game.add_to_log(f"📦 {предмет} перемещён в сундук")
+                        game.add_to_log(f"{предмет} перемещён в сундук")
 
                 elif action == "to_inventory":
                     if предмет in game.chest_inventory:
                         game.chest_inventory.remove(предмет)
                         if game.inventory.add_item(предмет, 1):
-                            game.add_to_log(f"📦 {предмет} взят из сундука")
+                            game.add_to_log(f"{предмет} взят из сундука")
                         else:
-                            # Инвентарь полон — вернуть в сундук
                             game.chest_inventory.append(предмет)
                             game.add_to_log("Нет места в инвентаре!")
 
@@ -278,11 +286,7 @@ def handle_chest_click(game, pos):
 
 
 def handle_chest_scroll(game, event):
-    """Обработка колеса мыши в окне сундука.
-
-    Вызывать из главного цикла при event.type == pygame.MOUSEWHEEL,
-    когда game.режим == 'сундук'.
-    """
+    """Обработка колеса мыши в окне сундука."""
     if not hasattr(game, 'chest_scroll_left'):
         game.chest_scroll_left = 0
     if not hasattr(game, 'chest_scroll_right'):
@@ -298,7 +302,6 @@ def handle_chest_scroll(game, event):
     delta = -event.y
 
     if left_col.collidepoint(mouse_pos):
-        # 👇 из слотов
         инвентарь = _get_inventory_dict(game)
         max_scroll = max(0, len(инвентарь) - visible_rows)
         game.chest_scroll_left = max(0, min(game.chest_scroll_left + delta, max_scroll))
@@ -311,10 +314,7 @@ def handle_chest_scroll(game, event):
 
 
 def get_chest_layout():
-    """Возвращает словарь с геометрией окна сундука.
-
-    Используется и в draw_chest, и в handle_chest_scroll — чтобы не дублировать.
-    """
+    """Возвращает словарь с геометрией окна сундука."""
     panel_w = min(980, WIDTH - 80)
     panel_h = min(620, HEIGHT - 80)
     panel_rect = pygame.Rect(

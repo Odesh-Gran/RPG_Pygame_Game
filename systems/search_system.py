@@ -2,14 +2,16 @@ from systems import randomizer as рандомайзер
 from systems import time_system as время
 from entities import locations as локации
 from systems.battle_system import start_battle_gui
+from systems.log_flavor import фраза_пусто
+
 
 def выполнить_обыск(game):
-    print("🔍 ВЫПОЛНЯЕМ ОБЫСК")
+    print("ВЫПОЛНЯЕМ ОБЫСК")
     локация_данные = локации.локации[game.текущая_локация]
     событие = рандомайзер.выбрать_событие(локация_данные)
 
     if событие == "враг" and локация_данные.get("возможные_враги", []):
-        враг = рандомайзер.выбрать_врага(локация_данные["возможные_враги"])
+        враг = рандомайзер.выбрать_врага(локация_данные["возможные_враги"], шанс_мини_босса=10)
         game.add_to_log(f"Нападает: {враг.replace('_', ' ')}!")
         start_battle_gui(game, враг)
 
@@ -34,9 +36,9 @@ def выполнить_обыск(game):
                             for квест_id in завершенные:
                                 for q in game.quest_system.ежедневные_квесты:
                                     if q.get("id") == квест_id:
-                                        game.add_to_log(f"📅 Ежедневный квест выполнен: {q['название']}")
+                                        game.add_to_log(f"Ежедневный квест выполнен: {q['название']}")
                                         break
     else:
-        game.add_to_log("Здесь ничего нет...")
+        game.add_to_log(фраза_пусто())
 
     время.пройти_время(10)

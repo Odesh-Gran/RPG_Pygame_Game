@@ -26,7 +26,7 @@ def learn_skill(game, skill_id):
 
     skill = SkillLoader.get_skill_by_id(game.skills_data, skill_id)
     if not skill:
-        game.add_to_log(f"❌ Навык {skill_id} не найден!")
+        game.add_to_log(f"Навык {skill_id} не найден!")
         return
 
     print(f"   Название: {skill.get('название')}")
@@ -37,7 +37,7 @@ def learn_skill(game, skill_id):
     print(f"   КД: {skill.get('кд', 0)}")
 
     if skill_id in game.игрок.get("выученные_навыки", []):
-        game.add_to_log(f"❌ Уже выучено!")
+        game.add_to_log(f"Уже выучено!")
         return
 
     # 👇 ПРОВЕРКА ЗАВИСИМОСТЕЙ
@@ -49,11 +49,11 @@ def learn_skill(game, skill_id):
         for dep in недостающие:
             dep_skill = SkillLoader.get_skill_by_id(game.skills_data, dep)
             названия.append(dep_skill.get("название", dep) if dep_skill else dep)
-        game.add_to_log(f"❌ Сначала изучи: {', '.join(названия)}")
+        game.add_to_log(f"Сначала изучи: {', '.join(названия)}")
         return
 
     if game.игрок.get("очки_навыков", 0) <= 0:
-        game.add_to_log(f"❌ Нет очков навыков!")
+        game.add_to_log(f"Нет очков навыков!")
         return
 
     if "выученные_навыки" not in game.игрок:
@@ -61,7 +61,7 @@ def learn_skill(game, skill_id):
 
     game.игрок["выученные_навыки"].append(skill_id)
     game.игрок["очки_навыков"] -= 1
-    game.add_to_log(f"✅ Выучен навык: {skill['название']}!")
+    game.add_to_log(f"Выучен навык: {skill['название']}!")
 
     # ===== ПРИМЕНЯЕМ ЭФФЕКТ НАВЫКА (ЕСЛИ ПАССИВНЫЙ) =====
     if skill["тип"] == "пассивный":

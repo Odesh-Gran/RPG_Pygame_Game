@@ -1,23 +1,34 @@
 import pygame
 from config import WIDTH, HEIGHT, GOLD, BLACK, WHITE, FPS, BLOOD_RED
+from ui.widgets import play_ui_sound
+
+
+def _hover_sound(game, key, is_hover):
+    """Проигрывает hover-звук при входе курсора на элемент."""
+    if not hasattr(game, '_hover_rects'):
+        game._hover_rects = set()
+    was_hover = key in game._hover_rects
+    if is_hover and not was_hover:
+        play_ui_sound("hover", volume=0.35)
+    if is_hover:
+        game._hover_rects.add(key)
+    else:
+        game._hover_rects.discard(key)
 
 
 def show_exit_confirmation(game):
     """Показывает диалог подтверждения выхода из игры. Возвращает True если игрок согласился."""
 
-    # Затемнение фона
     overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
     overlay.fill((0, 0, 0, 200))
     game.screen.blit(overlay, (0, 0))
 
-    # Параметры панели
     panel_w = 460
     panel_h = 240
     panel_x = (WIDTH - panel_w) // 2
     panel_y = (HEIGHT - panel_h) // 2
     panel_rect = pygame.Rect(panel_x, panel_y, panel_w, panel_h)
 
-    # ===== ФОН ПАНЕЛИ =====
     panel_surf = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
     for i in range(panel_h):
         ratio = i / max(1, panel_h - 1)
@@ -34,7 +45,6 @@ def show_exit_confirmation(game):
 
     game.screen.blit(panel_surf, panel_rect.topleft)
 
-    # ===== ЗАГОЛОВОК =====
     question = game.font_medium.render("Выйти из игры?", True, GOLD)
     game.screen.blit(question, (panel_rect.centerx - question.get_width() // 2, panel_y + 30))
 
@@ -42,11 +52,9 @@ def show_exit_confirmation(game):
                      (panel_x + 40, panel_y + 70),
                      (panel_x + panel_w - 40, panel_y + 70), 1)
 
-    # ===== ПОДПИСЬ =====
     sub_text = game.font_small.render("Жду тебя снова...", True, (180, 180, 180))
     game.screen.blit(sub_text, (panel_rect.centerx - sub_text.get_width() // 2, panel_y + 85))
 
-    # ===== КНОПКИ =====
     btn_w = 140
     btn_h = 46
     gap = 30
@@ -83,26 +91,34 @@ def show_exit_confirmation(game):
         game.screen.blit(label, (rect.centerx - label.get_width() // 2,
                                  rect.centery - label.get_height() // 2))
 
-    draw_btn(yes_rect, "ДА", yes_rect.collidepoint(mouse_pos), primary=True)
-    draw_btn(no_rect, "НЕТ", no_rect.collidepoint(mouse_pos), primary=False)
+    yes_hover = yes_rect.collidepoint(mouse_pos)
+    no_hover = no_rect.collidepoint(mouse_pos)
+    _hover_sound(game, ("exit_yes",), yes_hover)
+    _hover_sound(game, ("exit_no",), no_hover)
+
+    draw_btn(yes_rect, "ДА", yes_hover, primary=True)
+    draw_btn(no_rect, "НЕТ", no_hover, primary=False)
 
     pygame.display.flip()
 
-    # ===== ОЖИДАНИЕ ВЫБОРА =====
     while True:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return True
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if yes_rect.collidepoint(event.pos):
+                    play_ui_sound("click", volume=0.5)
                     return True
                 elif no_rect.collidepoint(event.pos):
+                    play_ui_sound("click", volume=0.5)
                     return False
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     return False
                 elif event.key == pygame.K_RETURN or event.key == pygame.K_y:
+                    play_ui_sound("click", volume=0.5)
                     return True
                 elif event.key == pygame.K_n:
+                    play_ui_sound("click", volume=0.5)
                     return False
         game.clock.tick(FPS)

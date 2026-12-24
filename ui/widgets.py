@@ -3,6 +3,42 @@ from config import WIDTH, HEIGHT, GOLD, WHITE, BLOOD_RED, HEALTH_GREEN, HEALTH_B
 from config import *
 
 
+# ===== UI-ЗВУКИ =====
+_ui_sounds_cache = None
+
+
+def _get_ui_sounds():
+    """Ленивая загрузка UI-звуков. Кэшируется в модуле."""
+    global _ui_sounds_cache
+    if _ui_sounds_cache is not None:
+        return _ui_sounds_cache
+
+    _ui_sounds_cache = {}
+    paths = {
+        "hover": "assets/sounds/ui/hover.wav",
+        "click": "assets/sounds/ui/click.wav",
+    }
+    for key, path in paths.items():
+        try:
+            _ui_sounds_cache[key] = pygame.mixer.Sound(path)
+        except Exception as e:
+            print(f"Не удалось загрузить звук {path}: {e}")
+            _ui_sounds_cache[key] = None
+    return _ui_sounds_cache
+
+
+def play_ui_sound(name, volume=0.5):
+    """Проигрывает UI-звук, если он загружен."""
+    sounds = _get_ui_sounds()
+    snd = sounds.get(name)
+    if snd is not None:
+        try:
+            snd.set_volume(volume)
+            snd.play()
+        except Exception as e:
+            print(f"Ошибка воспроизведения {name}: {e}")
+
+
 def draw_item_tooltip(game, item_name, x, y):
     """Рисует всплывающую подсказку с информацией о предмете (с авто-размером и защитой от вылета)."""
     from entities import items as предметы
@@ -27,20 +63,17 @@ def draw_item_tooltip(game, item_name, x, y):
         защита = item_data.get("защита", 0)
         info_lines.append((f"Защита: +{защита}", HEALTH_GREEN))
 
-
     elif item_type in ("еда", "алхимия"):
         лечение = item_data.get("здоровье", 0)
         сытость = item_data.get("сытость", 0)
         жажда = item_data.get("жажда", 0)
         мана = item_data.get("мана", 0)
-        # Бонус: кулинария для еды, алхимия для алхимии
         if item_type == "алхимия":
             бонус_навыка = game.игрок.get("алхимия", 0)
             название_навыка = "алхимия"
         else:
             бонус_навыка = game.игрок.get("кулинария", 0)
             название_навыка = "кулинария"
-        # HP
         if лечение > 0:
             итоговое_лечение = лечение + бонус_навыка
             if бонус_навыка > 0:
@@ -50,13 +83,10 @@ def draw_item_tooltip(game, item_name, x, y):
                 info_lines.append((f"Восстанавливает: {лечение} HP", HEALTH_GREEN))
         elif лечение < 0:
             info_lines.append((f"Наносит урон: {abs(лечение)} HP", HEALTH_RED))
-        # Сытость
         if сытость > 0:
             info_lines.append((f"Утоляет голод: +{сытость}", (200, 180, 150)))
-        # Жажда
         if жажда > 0:
             info_lines.append((f"Утоляет жажду: +{жажда}", (100, 200, 255)))
-        # Мана
         if мана > 0:
             итоговая_мана = мана + бонус_навыка
             if бонус_навыка > 0:
@@ -83,10 +113,8 @@ def draw_item_tooltip(game, item_name, x, y):
         else:
             info_lines.append((f"Эффект: {эффект}", GOLD))
 
-    # Описание (больше не режется, переносится на нужное кол-во строк)
     описание = item_data.get("описание", "")
     if описание:
-        # 250 пикселей — максимальная ширина строки описания
         desc_lines = разбить_текст_на_строки(описание, 250, game.font_small)
         for line in desc_lines:
             info_lines.append((line, (200, 200, 200)))
@@ -100,7 +128,6 @@ def draw_item_tooltip(game, item_name, x, y):
     padding = 10
     max_width = 0
 
-    # Находим самую длинную строку, чтобы вычислить ширину
     for line, _ in info_lines:
         text_surface = game.font_small.render(line, True, WHITE)
         max_width = max(max_width, text_surface.get_width())
@@ -108,56 +135,39 @@ def draw_item_tooltip(game, item_name, x, y):
     tooltip_width = max_width + padding * 2
     tooltip_height = len(info_lines) * line_height + padding * 2
 
-    # Позиция по умолчанию (справа и сверху от курсора)
     tooltip_x = x + 15
     tooltip_y = y - tooltip_height - 10
 
-    # ===== ЗАЩИТА ОТ ВЫЛЕТА ЗА ЭКРАН =====
-    # Если вылезает справа — показываем слева
     if tooltip_x + tooltip_width > WIDTH:
         tooltip_x = x - tooltip_width - 15
-    # Если вылезает слева
     if tooltip_x < 0:
         tooltip_x = 5
-
-    # Если вылезает сверху — показываем снизу
     if tooltip_y < 0:
         tooltip_y = y + 30
-    # Если вылезает снизу
     if tooltip_y + tooltip_height > HEIGHT:
         tooltip_y = HEIGHT - tooltip_height - 5
 
     tooltip_rect = pygame.Rect(tooltip_x, tooltip_y, tooltip_width, tooltip_height)
 
-    # ===== ФОН С ПРОЗРАЧНОСТЬЮ =====
-    # Обычный draw.rect не умеет в прозрачность, поэтому рисуем на Surface
     bg_surf = pygame.Surface((tooltip_width, tooltip_height), pygame.SRCALPHA)
-    bg_surf.fill((15, 15, 25, 240))  # Темно-синий, почти непрозрачный
-
-    # Золотые уголки для красоты
+    bg_surf.fill((15, 15, 25, 240))
     pygame.draw.rect(bg_surf, GOLD, bg_surf.get_rect(), 2, border_radius=4)
-
     game.screen.blit(bg_surf, tooltip_rect.topleft)
 
-    # ===== ТЕКСТ =====
     text_y = tooltip_y + padding
     for line, color in info_lines:
         if line == "TITLE":
-            # --- ОТРИСОВКА ЗАГОЛОВКА С ПОДЧЁРКИВАНИЕМ ---
-            # 1. Рисуем название по центру (color здесь — это название предмета)
             text_surface = game.font_small.render(color, True, GOLD)
             text_rect = text_surface.get_rect(center=(tooltip_x + tooltip_width // 2, text_y + line_height // 2))
             game.screen.blit(text_surface, text_rect)
 
-            # 2. Рисуем линию подчёркивания под текстом
             line_y = text_rect.bottom + 2
             pygame.draw.line(game.screen, GOLD,
                              (tooltip_x + padding, line_y),
                              (tooltip_x + tooltip_width - padding, line_y), 2)
 
-            text_y += line_height + 4  # Чуть больше отступа после заголовка
+            text_y += line_height + 4
         else:
-            # --- ОБЫЧНЫЙ ТЕКСТ ---
             text_surface = game.font_small.render(line, True, color)
             game.screen.blit(text_surface, (tooltip_x + padding, text_y))
             text_y += line_height
@@ -232,11 +242,22 @@ def разбить_текст_на_строки(text, max_width, font):
 
 
 def draw_button(game, rect, text, is_primary=False, disabled=False):
-    """Универсальная отрисовка кнопки со скруглением и тенью"""
+    """Универсальная отрисовка кнопки со скруглением и тенью + UI-звуки."""
     mouse_pos = pygame.mouse.get_pos()
     is_hover = rect.collidepoint(mouse_pos) and not disabled
 
-    # Тень
+    # Hover-звук только при входе курсора на кнопку
+    if not hasattr(game, '_hover_rects'):
+        game._hover_rects = set()
+    key = (rect.x, rect.y, rect.width, rect.height)
+    was_hover = key in game._hover_rects
+    if is_hover and not was_hover:
+        play_ui_sound("hover", volume=0.35)
+    if is_hover:
+        game._hover_rects.add(key)
+    else:
+        game._hover_rects.discard(key)
+
     shadow = rect.move(0, 2)
     pygame.draw.rect(game.screen, (0, 0, 0, 100), shadow, border_radius=6)
 

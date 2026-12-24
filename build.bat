@@ -2,7 +2,6 @@
 chcp 65001 >nul
 title Build Castle Survival
 
-:: Переходим в папку, где лежит скрипт
 cd /d "%~dp0"
 
 echo ====================================================
@@ -10,7 +9,6 @@ echo      CLEANUP AND BUILD .EXE (Castle Survival)
 echo ====================================================
 echo.
 
-:: Ищем виртуальное окружение
 if exist ".venv\Scripts\activate.bat" (
     set VENV_PATH=.venv
 ) else if exist "..\.venv\Scripts\activate.bat" (
@@ -24,7 +22,7 @@ if exist ".venv\Scripts\activate.bat" (
 call "%VENV_PATH%\Scripts\activate.bat"
 
 echo.
-echo [1/4] Removing old builds and cache...
+echo [1/5] Removing old builds and cache...
 if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
 if exist Release rmdir /s /q Release
@@ -33,14 +31,20 @@ if exist __pycache__ rmdir /s /q __pycache__
 for /d /r %%d in (__pycache__) do @if exist "%%d" rmdir /s /q "%%d"
 
 echo.
-echo [2/4] Checking required folders...
+echo [2/5] Checking required folders...
 if not exist assets (echo ERROR: 'assets' not found! & pause & exit /b)
 if not exist data (echo ERROR: 'data' not found! & pause & exit /b)
+if not exist ffprobe.exe (echo ERROR: 'ffprobe.exe' not found! & pause & exit /b)
+if not exist ffmpeg.exe (echo ERROR: 'ffmpeg.exe' not found! & pause & exit /b)
 
 echo.
-echo [3/4] Running PyInstaller...
-:: Собираем игру и сразу задаем ей нормальное имя
-pyinstaller -w -F --name "Castle_Survival" --icon="icon.ico" --add-data "assets;assets" --add-data "data;data" gui_game.py
+echo [3/5] Running PyInstaller...
+pyinstaller -w -F --name "Castle_Survival" --icon="icon.ico" ^
+  --add-data "assets;assets" ^
+  --add-data "data;data" ^
+  --add-binary "ffprobe.exe;." ^
+  --add-binary "ffmpeg.exe;." ^
+  gui_game.py
 
 if %ERRORLEVEL% NEQ 0 (
     echo BUILD FAILED!
@@ -49,21 +53,19 @@ if %ERRORLEVEL% NEQ 0 (
 )
 
 echo.
-echo [4/4] Packaging release...
-:: Создаем папку Release
+echo [4/5] Packaging release...
 mkdir Release
 mkdir "Release\Castle_Survival"
 
-:: Копируем собранный exe в папку релиза
 copy "dist\Castle_Survival.exe" "Release\Castle_Survival\Castle_Survival.exe"
+copy "ffprobe.exe" "Release\Castle_Survival\ffprobe.exe"
+copy "ffmpeg.exe" "Release\Castle_Survival\ffmpeg.exe"
 
-:: Создаем пустую папку для сохранений (чтобы игра сразу её видела)
 mkdir "Release\Castle_Survival\saves"
-
-:: Создаем текстовый файлик с инструкцией
 echo Запустите Castle_Survival.exe для начала игры. > "Release\Castle_Survival\README.txt"
 
-:: Архивируем папку с игрой
+echo.
+echo [5/5] Archiving...
 powershell -command "Compress-Archive -Path 'Release\Castle_Survival' -DestinationPath 'Release\Castle_Survival_v1.0.zip' -Force"
 
 echo.

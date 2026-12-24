@@ -19,7 +19,7 @@ class MusicManager:
             return
 
         if not os.path.exists(файл):
-            print(f"⚠️ Файл не найден: {файл}")
+            print(f"Файл не найден: {файл}")
             return
 
         try:
@@ -28,13 +28,12 @@ class MusicManager:
             pygame.mixer.music.set_volume(self.громкость)
             pygame.mixer.music.play(-1)
             self.текущая_музыка = файл
-            print(f"🎵 Музыка: {файл.split('/')[-1]}")
+            print(f"Музыка: {файл.split('/')[-1]}")
         except Exception as e:
-            print(f"⚠️ Ошибка загрузки музыки: {e}")
+            print(f"Ошибка загрузки музыки: {e}")
 
     def переключить_плейлист(self, локация, игра_загружена=False):
         """Переключает на новый плейлист локации"""
-        # Флаг игра_загружена передается извне, чтобы не играть музыку меню в игре
         if локация == "меню" and игра_загружена:
             return
 
@@ -59,7 +58,7 @@ class MusicManager:
                 self.индекс_в_плейлисте += 1
                 return
             else:
-                print(f"⚠️ Пропускаем: {файл}")
+                print(f"Пропускаем: {файл}")
                 self.индекс_в_плейлисте += 1
 
         if self.индекс_в_плейлисте >= len(self.текущий_плейлист):
@@ -71,20 +70,26 @@ class MusicManager:
         """Включает/выключает музыку"""
         self.музыка_включена = not self.музыка_включена
         if self.музыка_включена:
-            pygame.mixer.music.unpause()
-            print("🎵 Музыка включена")
+            try:
+                pygame.mixer.music.unpause()
+            except Exception as e:
+                print(f"Ошибка включения музыки: {e}")
+            print("Музыка включена")
         else:
-            pygame.mixer.music.pause()
-            print("🔇 Музыка выключена")
+            try:
+                pygame.mixer.music.pause()
+            except Exception as e:
+                print(f"Ошибка выключения музыки: {e}")
+            print("Музыка выключена")
 
     def остановить_музыку(self):
         """Останавливает музыку"""
         try:
             pygame.mixer.music.stop()
             self.текущая_музыка = None
-            print("🔇 Музыка остановлена")
+            print("Музыка остановлена")
         except Exception as e:
-            print(f"⚠️ Ошибка остановки музыки: {e}")
+            print(f"Ошибка остановки музыки: {e}")
 
     def есть_музыка(self, локация):
         """Проверяет, есть ли музыка для локации"""

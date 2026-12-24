@@ -3,7 +3,6 @@
 INVENTORY_SIZE = 45
 BELT_SIZE = 5
 
-# Максимальный размер стека по умолчанию
 DEFAULT_MAX_STACK = 99
 
 ARMOR_STATS = (
@@ -17,7 +16,6 @@ def _get_stack_info(item):
     from entities import items as предметы
     данные = предметы.предметы.get(item, {})
     макс = данные.get("макс_стек", DEFAULT_MAX_STACK)
-    # Оружие/броня/амулеты/книги — не стакаются
     if данные.get("тип") in ("оружие", "броня", "амулет", "аксессуар", "книга"):
         return 1, False
     return макс, True
@@ -36,23 +34,18 @@ class InventorySystem:
         self.drag_item = None
         self.drag_from_index = None
 
-        # --- Нормализация слотов ---
         if not isinstance(self.player.get("слоты"), list):
             self.player["слоты"] = [None] * INVENTORY_SIZE
         else:
-            # Миграция старого формата (item) → (item, count)
             self.player["слоты"] = self._migrate_slots(self.player["слоты"])
-            # Дополняем до INVENTORY_SIZE
             if len(self.player["слоты"]) != INVENTORY_SIZE:
                 слоты = self.player["слоты"][:INVENTORY_SIZE]
                 слоты += [None] * (INVENTORY_SIZE - len(слоты))
                 self.player["слоты"] = слоты
 
-        # --- Пояс ---
         if not isinstance(self.player.get("пояс"), list):
             self.player["пояс"] = [None] * BELT_SIZE
         else:
-            # 👇 Миграция: если пояс хранит (item, count) — распаковать в item
             новый_пояс = []
             for s in self.player["пояс"]:
                 if s is None:
@@ -64,7 +57,6 @@ class InventorySystem:
                             новый_пояс.append(item)
                 else:
                     новый_пояс.append(s)
-            # Дополняем до BELT_SIZE
             новый_пояс = новый_пояс[:BELT_SIZE]
             новый_пояс += [None] * (BELT_SIZE - len(новый_пояс))
             self.player["пояс"] = новый_пояс
@@ -74,25 +66,19 @@ class InventorySystem:
 
         self._sync_inventory()
 
-    # ==========================================================================
-    #  МИГРАЦИЯ СТАРОГО ФОРМАТА
-    # ==========================================================================
     @staticmethod
     def _migrate_slots(слоты):
-        """Старый формат: [item, item, None] → [(item, 1), (item, 1), None]."""
+        """Старый формат: [item, item, None] -> [(item, 1), (item, 1), None]."""
         результат = []
         for s in слоты:
             if s is None:
                 результат.append(None)
             elif isinstance(s, tuple) and len(s) == 2 and isinstance(s[1], int):
-                результат.append(s)  # уже новый формат
+                результат.append(s)
             else:
-                результат.append((s, 1))  # старый формат → (item, 1)
+                результат.append((s, 1))
         return результат
 
-    # ==========================================================================
-    #  БАЗОВЫЕ ОПЕРАЦИИ
-    # ==========================================================================
     def add_item(self, item, count=1):
         """Добавляет предмет с учётом стаков. True — если всё поместилось."""
         if item is None or count <= 0:
@@ -101,7 +87,6 @@ class InventorySystem:
         слоты = self.player["слоты"]
         остаток = count
 
-        # 1) Сначала доливаем в существующие стеки
         if стакается:
             for i in range(len(слоты)):
                 if остаток <= 0:
@@ -115,7 +100,6 @@ class InventorySystem:
                     слоты[i] = (s_item, s_count + добавить)
                     остаток -= добавить
 
-        # 2) Затем создаём новые стеки в пустых слотах
         for i in range(len(слоты)):
             if остаток <= 0:
                 break
@@ -173,7 +157,7 @@ class InventorySystem:
         return счёт
 
     def get_items_list(self):
-        """Плоский список предметов с учётом количества (для совместимости)."""
+        """Плоский список предметов с учётом количества."""
         результат = []
         for s in self.player["слоты"]:
             if s is not None:
@@ -184,9 +168,6 @@ class InventorySystem:
         """Обновляет player['инвентарь'] (плоский кэш) из слотов."""
         self.player["инвентарь"] = self.get_items_list()
 
-    # ==========================================================================
-    #  ПЕРЕТАСКИВАНИЕ
-    # ==========================================================================
     def swap_slots(self, i1, i2):
         """Меняет местами содержимое двух слотов (стеки целиком)."""
         слоты = self.player["слоты"]
@@ -199,28 +180,23 @@ class InventorySystem:
         return False
 
     def merge_or_swap(self, i1, i2):
-        """Drop одного стека на другой: если предмет тот же — сливаем, иначе меняем местами.
-
-        Всегда возвращает (успех: bool, сообщение: str).
-        """
+        """Drop одного стека на другой: если предмет тот же — сливаем, иначе меняем местами."""
         слоты = self.player["слоты"]
         if i1 == i2 or not (0 <= i1 < len(слоты) and 0 <= i2 < len(слоты)):
-            return False, ""
+            return False
         s1, s2 = слоты[i1], слоты[i2]
         if s1 is None:
-            return False, ""
+            return False
 
-        # Если целевой пуст — просто перемещаем
         if s2 is None:
             слоты[i2], слоты[i1] = s1, None
             self._sync_inventory()
-            return True, f"Перемещено: {i1} → {i2}"  # ✅ кортеж
+            return True
 
         item1, count1 = s1
         item2, count2 = s2
         макс_стек, стакается = _get_stack_info(item1)
 
-        # Если тот же предмет и стакается — сливаем
         if item1 == item2 and стакается:
             добавить = min(макс_стек - count2, count1)
             if добавить > 0:
@@ -229,16 +205,12 @@ class InventorySystem:
                 слоты[i2] = (item2, count2)
                 слоты[i1] = (item1, count1) if count1 > 0 else None
                 self._sync_inventory()
-                return True, f"Слито: {item1} ×{добавить}"
+                return True
 
-        # Иначе — меняем местами
         слоты[i1], слоты[i2] = слоты[i2], слоты[i1]
         self._sync_inventory()
-        return True, f"Перемещено: {i1} → {i2}"  # ✅ кортеж
+        return True
 
-    # ==========================================================================
-    #  ИСПОЛЬЗОВАНИЕ
-    # ==========================================================================
     def use_item(self, item):
         from entities import items as предметы
 
@@ -304,9 +276,6 @@ class InventorySystem:
         self.remove_item(item, 1)
         return True, "Использовано: " + ", ".join(части)
 
-    # ==========================================================================
-    #  ЭКИПИРОВКА
-    # ==========================================================================
     def equip_weapon(self, item):
         if self.count_item(item) <= 0:
             return False, "Предмета нет"
@@ -382,14 +351,8 @@ class InventorySystem:
             self.player["здоровье_бонус"] = данные.get("здоровье_бонус", 20)
         self.update_max_health()
 
-    # ==========================================================================
-    #  ПОЯС
-    # ==========================================================================
     def add_to_belt(self, item):
-        """Кладёт ОДИН предмет в первый свободный слот пояса. True — успех.
-
-        Пояс хранит item (строку), а не (item, count). 1 слот = 1 предмет.
-        """
+        """Кладёт ОДИН предмет в первый свободный слот пояса. True — успех."""
         from entities import items as предметы
         данные = предметы.предметы.get(item, {})
         if данные.get("тип") not in ("еда", "алхимия"):
@@ -403,7 +366,7 @@ class InventorySystem:
 
         for i in range(BELT_SIZE):
             if пояс[i] is None:
-                пояс[i] = item  # 👈 строка, не кортеж
+                пояс[i] = item
                 return True
         return False
 
@@ -416,9 +379,6 @@ class InventorySystem:
             return item
         return None
 
-    # ==========================================================================
-    #  HP
-    # ==========================================================================
     def update_max_health(self):
         стойкость = self.player.get("стойкость", 0) + self.player.get("стойкость_бонус", 0)
         макс = 10 + стойкость * 10

@@ -3,14 +3,26 @@ import random
 from config import *
 from systems import merchant as торговец
 from entities import items as предметы
-from ui.widgets import разбить_текст_на_строки
+from ui.widgets import разбить_текст_на_строки, play_ui_sound
 from systems.merchant import trade_buy_item, trade_sell_item
 
 
 # ===== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ =====
 
-def _draw_button(surface, rect, text, font, hover=False, primary=True, disabled=False):
-    """Универсальная кнопка с тенью."""
+def _draw_button(surface, rect, text, font, hover=False, primary=True, disabled=False, game=None):
+    """Универсальная кнопка с тенью + UI-звуки."""
+    if game is not None and not disabled:
+        if not hasattr(game, '_hover_rects'):
+            game._hover_rects = set()
+        key = (rect.x, rect.y, rect.width, rect.height)
+        was_hover = key in game._hover_rects
+        if hover and not was_hover:
+            play_ui_sound("hover", volume=0.35)
+        if hover:
+            game._hover_rects.add(key)
+        else:
+            game._hover_rects.discard(key)
+
     shadow = rect.move(0, 2)
     pygame.draw.rect(surface, (0, 0, 0, 100), shadow, border_radius=6)
 
@@ -105,11 +117,11 @@ def draw_quest_trade_menu(game):
     back_rect = pygame.Rect(panel_rect.centerx - 70, panel_y + panel_h - 50, 140, 36)
 
     _draw_button(game.screen, quest_rect, "КВЕСТЫ", game.font_medium,
-                 hover=quest_rect.collidepoint(mouse_pos), primary=False)
+                 hover=quest_rect.collidepoint(mouse_pos), primary=False, game=game)
     _draw_button(game.screen, trade_rect, "ТОРГОВЛЯ", game.font_medium,
-                 hover=trade_rect.collidepoint(mouse_pos), primary=False)
+                 hover=trade_rect.collidepoint(mouse_pos), primary=False, game=game)
     _draw_button(game.screen, back_rect, "НАЗАД", game.font_small,
-                 hover=back_rect.collidepoint(mouse_pos))
+                 hover=back_rect.collidepoint(mouse_pos), game=game)
 
     game.quest_trade_buttons = [("quests", quest_rect), ("trade", trade_rect), ("back", back_rect)]
     game.quest_trade_back = back_rect
@@ -166,10 +178,10 @@ def draw_trade(game):
 
     _draw_button(game.screen, buy_rect, "КУПИТЬ", game.font_small,
                  hover=buy_rect.collidepoint(mouse_pos),
-                 primary=not buy_active, disabled=buy_active)
+                 primary=not buy_active, disabled=buy_active, game=game)
     _draw_button(game.screen, sell_rect, "ПРОДАТЬ", game.font_small,
                  hover=sell_rect.collidepoint(mouse_pos),
-                 primary=not sell_active, disabled=sell_active)
+                 primary=not sell_active, disabled=sell_active, game=game)
 
     game.trade_buttons = [
         ("buy_mode", buy_rect),
@@ -195,7 +207,7 @@ def draw_trade(game):
 
     back_rect = pygame.Rect(panel_rect.centerx - 90, panel_y + panel_h - 55, 180, 40)
     _draw_button(game.screen, back_rect, "НАЗАД", game.font_small,
-                 hover=back_rect.collidepoint(mouse_pos))
+                 hover=back_rect.collidepoint(mouse_pos), game=game)
     game.trade_buttons.append(("back", back_rect))
 
 
@@ -268,9 +280,9 @@ def _draw_trade_buy(game, panel_rect):
         btn5_rect = pygame.Rect(row_rect.x + 720, row_rect.y + 8, 50, 28)
 
         _draw_button(game.screen, btn1_rect, "x1", game.font_small,
-                     hover=btn1_rect.collidepoint(pygame.mouse.get_pos()))
+                     hover=btn1_rect.collidepoint(pygame.mouse.get_pos()), game=game)
         _draw_button(game.screen, btn5_rect, "x5", game.font_small,
-                     hover=btn5_rect.collidepoint(pygame.mouse.get_pos()))
+                     hover=btn5_rect.collidepoint(pygame.mouse.get_pos()), game=game)
 
         game.trade_items.append(("buy_1", предмет, btn1_rect))
         game.trade_items.append(("buy_5", предмет, btn5_rect))
@@ -282,11 +294,9 @@ def _draw_trade_sell(game, panel_rect):
     panel_x, panel_y = panel_rect.topleft
     panel_w, panel_h = panel_rect.width, panel_rect.height
 
-    # 👇 Берём словарь {item: count} из InventorySystem (учитывает стеки)
     if hasattr(game, 'inventory') and game.inventory is not None:
         подсчёт = game.inventory.get_inventory_dict()
     else:
-        # fallback для тестов без inventory
         подсчёт = {}
         for предмет in game.игрок.get("инвентарь", []):
             подсчёт[предмет] = подсчёт.get(предмет, 0) + 1
@@ -345,7 +355,7 @@ def _draw_trade_sell(game, panel_rect):
         цена_продажи = 1
         if предмет in предметы.предметы:
             цена_покупки = предметы.предметы[предмет].get("цена", 2)
-            цена_продажи = max(1, цена_покупки // 2)
+            цена_продажи = max(1, int(цена_покупки * 0.7))
 
         price_text = game.font_small.render(f"{цена_продажи}", True, GOLD)
         game.screen.blit(price_text, (row_rect.x + 540, row_rect.y + 12))
@@ -354,9 +364,9 @@ def _draw_trade_sell(game, panel_rect):
         btn_all_rect = pygame.Rect(row_rect.x + 720, row_rect.y + 8, 50, 28)
 
         _draw_button(game.screen, btn1_rect, "1", game.font_small,
-                     hover=btn1_rect.collidepoint(pygame.mouse.get_pos()))
+                     hover=btn1_rect.collidepoint(pygame.mouse.get_pos()), game=game)
         _draw_button(game.screen, btn_all_rect, "ВСЕ", game.font_small,
-                     hover=btn_all_rect.collidepoint(pygame.mouse.get_pos()))
+                     hover=btn_all_rect.collidepoint(pygame.mouse.get_pos()), game=game)
 
         game.trade_items.append(("sell_1", предмет, btn1_rect, цена_продажи))
         game.trade_items.append(("sell_all", предмет, btn_all_rect, цена_продажи, количество))
@@ -402,7 +412,7 @@ def _draw_trade_tips(game, panel_rect):
     if len(советы) > 1:
         tip_btn_rect = pygame.Rect(tips_rect.right - 60, tips_rect.bottom - 26, 48, 20)
         _draw_button(game.screen, tip_btn_rect, "ЕЩЁ", game.font_tiny,
-                     hover=tip_btn_rect.collidepoint(pygame.mouse.get_pos()))
+                     hover=tip_btn_rect.collidepoint(pygame.mouse.get_pos()), game=game)
         game.trade_buttons.append(("ask_tip", tip_btn_rect))
 
 
@@ -415,7 +425,12 @@ def handle_trade_click(game, pos):
         game.trade_scroll = 0
 
     for action, *data in game.trade_buttons:
-        if action == "back" and data[0].collidepoint(pos):
+        if not data[0].collidepoint(pos):
+            continue
+
+        play_ui_sound("click", volume=0.5)
+
+        if action == "back":
             game.режим = "игра"
             if hasattr(game, 'trade_buttons'):
                 delattr(game, 'trade_buttons')
@@ -423,17 +438,17 @@ def handle_trade_click(game, pos):
                 delattr(game, 'trade_scroll')
             return
 
-        elif action == "buy_mode" and data[0].collidepoint(pos):
+        elif action == "buy_mode":
             game.trade_mode = "buy"
             game.trade_scroll = 0
             return
 
-        elif action == "sell_mode" and data[0].collidepoint(pos):
+        elif action == "sell_mode":
             game.trade_mode = "sell"
             game.trade_scroll = 0
             return
 
-        elif action == "ask_tip" and data[0].collidepoint(pos):
+        elif action == "ask_tip":
             торговец_данные = торговец.торговцы.get(game.trade_location, {})
             советы = торговец_данные.get("советы", [])
             if советы:
@@ -454,23 +469,27 @@ def handle_trade_click(game, pos):
             if item_data[0] == "buy_1":
                 action, предмет, rect = item_data
                 if rect.collidepoint(pos):
+                    play_ui_sound("click", volume=0.5)
                     trade_buy_item(game, предмет, 1)
                     return
 
             elif item_data[0] == "buy_5":
                 action, предмет, rect = item_data
                 if rect.collidepoint(pos):
+                    play_ui_sound("click", volume=0.5)
                     trade_buy_item(game, предмет, 5)
                     return
 
             elif item_data[0] == "sell_1":
                 action, предмет, rect, цена = item_data
                 if rect.collidepoint(pos):
+                    play_ui_sound("click", volume=0.5)
                     trade_sell_item(game, предмет, 1, цена)
                     return
 
             elif item_data[0] == "sell_all":
                 action, предмет, rect, цена, количество = item_data
                 if rect.collidepoint(pos):
+                    play_ui_sound("click", volume=0.5)
                     trade_sell_item(game, предмет, количество, цена)
                     return

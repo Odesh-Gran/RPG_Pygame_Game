@@ -23,7 +23,15 @@ def show_intro(game):
         "Найди ли ты выход? Или останешься здесь навсегда?"
     ]
 
-    font_intro = pygame.font.Font(None, 30)
+    # Кэшируем шрифт в game, чтобы не пересоздавать при повторном вызове
+    if not hasattr(game, 'font_intro'):
+        game.font_intro = pygame.font.Font(None, 30)
+    font_intro = game.font_intro
+
+    # Защита от отсутствующих шрифтов
+    font_small = getattr(game, 'font_small', None) or font_intro
+    font_tiny = getattr(game, 'font_tiny', None) or font_small
+
     line_height = 34
 
     total_lines = len(intro_text)
@@ -52,16 +60,22 @@ def show_intro(game):
             if event.type == pygame.QUIT:
                 return False
 
-            if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
+            if event.type == pygame.KEYDOWN:
                 if state == "waiting":
                     state = "typing"
-                    last_update = now  # сбрасываем таймер при старте
+                    last_update = now
                 elif state == "typing":
-                    # Пропуск печати — показываем всё сразу
                     state = "done"
                 elif state == "done":
                     running = False
-                    break
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if state == "waiting":
+                    state = "typing"
+                    last_update = now
+                elif state == "typing":
+                    state = "done"
+                elif state == "done":
+                    running = False
 
         # --- ЛОГИКА ПЕЧАТИ ---
         if state == "typing":
@@ -69,25 +83,21 @@ def show_intro(game):
                 line = intro_text[current_line_idx]
 
                 if line == "":
-                    # Пустая строка — короткая пауза и дальше
                     if now - last_update > EMPTY_DELAY:
                         current_line_idx += 1
                         char_idx = 0
                         last_update = now
                 else:
                     if char_idx < len(line):
-                        # Печатаем следующий символ
                         if now - last_update > CHAR_DELAY:
                             char_idx += 1
                             last_update = now
                     else:
-                        # Строка напечатана — ждём паузу перед следующей
                         if now - last_update > LINE_DELAY:
                             current_line_idx += 1
                             char_idx = 0
                             last_update = now
             else:
-                # Все строки напечатаны
                 state = "done"
 
         # --- ОТРИСОВКА ---
@@ -99,7 +109,6 @@ def show_intro(game):
 
             y = y_start + i * line_height
 
-            # Определяем видимую часть строки
             if state == "done":
                 visible = line
             elif state == "typing":
@@ -109,7 +118,7 @@ def show_intro(game):
                     visible = line[:char_idx]
                 else:
                     continue
-            else:  # state == "waiting"
+            else:
                 continue
 
             if visible:
@@ -119,7 +128,6 @@ def show_intro(game):
                     (WIDTH // 2 - text_surface.get_width() // 2, y)
                 )
 
-                # Курсор в конце текущей печатаемой строки
                 if (
                     state == "typing"
                     and i == current_line_idx
@@ -135,18 +143,18 @@ def show_intro(game):
 
         # --- ПОДСКАЗКИ ВНИЗУ ---
         if state == "waiting":
-            hint = game.font_small.render(
+            hint = font_small.render(
                 "Нажми любую клавишу, чтобы начать...", True, GRAY
             )
             game.screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 50))
         elif state == "typing":
-            hint = game.font_tiny.render(
+            hint = font_tiny.render(
                 "Клик или клавиша — пропустить", True, (80, 80, 80)
             )
             game.screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 30))
         elif state == "done":
             if now % 1000 < 500:
-                hint = game.font_small.render(
+                hint = font_small.render(
                     "Нажми любую клавишу или кликни...", True, GRAY
                 )
                 game.screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 40))

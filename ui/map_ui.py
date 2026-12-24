@@ -4,6 +4,20 @@ import math
 from config import *
 from entities import locations as локации
 from systems import barriers as барьеры
+from ui.widgets import разбить_текст_на_строки, play_ui_sound
+
+
+def _hover_sound(game, key, is_hover):
+    """Проигрывает hover-звук при входе курсора на элемент."""
+    if not hasattr(game, '_hover_rects'):
+        game._hover_rects = set()
+    was_hover = key in game._hover_rects
+    if is_hover and not was_hover:
+        play_ui_sound("hover", volume=0.35)
+    if is_hover:
+        game._hover_rects.add(key)
+    else:
+        game._hover_rects.discard(key)
 
 
 def _draw_panel(surface, rect, bg_top=(20, 22, 40), bg_bottom=(12, 13, 26), border=GOLD, radius=8):
@@ -20,36 +34,23 @@ def _draw_panel(surface, rect, bg_top=(20, 22, 40), bg_bottom=(12, 13, 26), bord
 
 def draw_map(game):
     """Отрисовка карты с маркерами-точками."""
-    # 1. Фон
     game.screen.fill((15, 15, 25))
 
-    # Пытаемся загрузить фон карты (пергамент)
     map_path = "assets/ui/map_bg.png"
     if os.path.exists(map_path):
         if not hasattr(game, 'map_bg_cache'):
             img = pygame.image.load(map_path).convert()
-            # Растягиваем на весь экран с сохранением пропорций (или без)
             game.map_bg_cache = pygame.transform.scale(img, (WIDTH, HEIGHT))
         game.screen.blit(game.map_bg_cache, (0, 0))
-    else:
-        # Если фона нет — просто темный экран
-        pass
 
-    # Легкое затемнение для читаемости
     overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
     overlay.fill((0, 0, 0, 100))
     game.screen.blit(overlay, (0, 0))
 
-    # Заголовок
     title = game.font_large.render("КАРТА МЕСТНОСТИ", True, GOLD)
     game.screen.blit(title, (WIDTH // 2 - title.get_width() // 2, 30))
 
-    # 2. Координаты локаций (X, Y) на экране
-    # ВАЖНО: Подгоните эти числа под свою картинку!
-    # 2. Координаты локаций (X, Y) на экране
-    # ВАЖНО: Подгоните эти числа под свою картинку!
     game.map_points = {
-        # Внутренние помещения
         "Главный зал": (WIDTH // 2 - 100, HEIGHT // 2 - 100),
         "Холл": (WIDTH // 2, HEIGHT // 2 - 50),
         "Библиотека": (WIDTH // 2 - 200, HEIGHT // 2 - 50),
@@ -58,9 +59,7 @@ def draw_map(game):
         "Коридор": (WIDTH // 2 + 50, HEIGHT // 2 - 150),
         "Лестница": (WIDTH // 2 - 50, HEIGHT // 2 + 150),
         "Убежище": (WIDTH // 2 - 150, HEIGHT // 2 + 100),
-
-        # Внешние помещения (замок, сад, лес)
-        "Мастерская": (WIDTH // 2 + 250, HEIGHT // 2 + 50),  # <--- ДОБАВИЛИ МАСТЕРСКУЮ
+        "Мастерская": (WIDTH // 2 + 250, HEIGHT // 2 + 50),
         "Сад": (WIDTH // 2 + 300, HEIGHT // 2 + 150),
         "Пруд": (WIDTH // 2 - 300, HEIGHT // 2 + 200),
     }
@@ -78,10 +77,8 @@ def draw_map(game):
     game.map_hover_reason = None
     game.map_hover_hint = None
 
-    # Пульсация для маркеров
     pulse = abs(pygame.time.get_ticks() % 1000 - 500) / 500
 
-    # 3. Отрисовка маркеров
     for название, (x, y) in game.map_points.items():
         if название not in локации.локации:
             continue
@@ -90,22 +87,23 @@ def draw_map(game):
 
         is_current = (название == game.текущая_локация)
 
-        # Зона клика (круг радиусом 30 пикселей)
         click_radius = 30
         hover = (mouse_pos[0] - x) ** 2 + (mouse_pos[1] - y) ** 2 < click_radius ** 2
+        _hover_sound(game, ("map_marker", название), hover)
 
         if доступна:
-            game.доступные_локации[название] = pygame.Rect(x - click_radius, y - click_radius, click_radius * 2,
-                                                           click_radius * 2)
+            game.доступные_локации[название] = pygame.Rect(
+                x - click_radius, y - click_radius, click_radius * 2, click_radius * 2
+            )
 
             if is_current:
                 color = HEALTH_GREEN
-                radius = 12
+                radius = 12 + int(4 * pulse)
             elif hover:
                 color = GOLD
                 radius = 14 + int(4 * pulse)
             else:
-                color = (200, 180, 100)  # Тусклое золото
+                color = (200, 180, 100)
                 radius = 10
         else:
             game.заблокированные_локации[название] = {
@@ -118,29 +116,25 @@ def draw_map(game):
                 color = BLOOD_RED
                 radius = 14
             else:
-                color = (100, 40, 50)  # Тусклый красный
+                color = (100, 40, 50)
                 radius = 10
 
         if hover:
             game.map_hover_location = название
             game.map_hover_blocked = not доступна
             if not доступна:
-                game.map_hover_reason = причина
-                game.map_hover_hint = подсказка
+                game.map_hover_reason = причина or "Причина неизвестна"
+                game.map_hover_hint = подсказка or "Попробуй позже"
 
-        # Рисуем свечение (несколько кругов с прозрачностью)
         for i in range(3, 0, -1):
             s = pygame.Surface((radius * 2 + i * 10, radius * 2 + i * 10), pygame.SRCALPHA)
             pygame.draw.circle(s, (*color, int(50 / i)), (s.get_width() // 2, s.get_height() // 2), radius + i * 3)
             game.screen.blit(s, (x - s.get_width() // 2, y - s.get_height() // 2))
 
-        # Основной маркер
         pygame.draw.circle(game.screen, color, (x, y), radius)
         pygame.draw.circle(game.screen, BLACK, (x, y), radius, 2)
 
-        # Название под маркером
         name_text = game.font_small.render(название, True, WHITE)
-        # Тень для текста
         shadow_text = game.font_small.render(название, True, BLACK)
         tx = x - name_text.get_width() // 2
         ty = y + radius + 8
@@ -148,47 +142,44 @@ def draw_map(game):
         game.screen.blit(shadow_text, (tx + 1, ty + 1))
         game.screen.blit(name_text, (tx, ty))
 
-    # 4. Подсказка при наведении (Тултип)
     if game.map_hover_location:
         tip_x = mouse_pos[0] + 20
         tip_y = mouse_pos[1] + 20
-
-        tip_width = 380  # Увеличили ширину для комфортного чтения
-        from ui.widgets import разбить_текст_на_строки
+        line_h = game.font_small.get_height() + 2
 
         if game.map_hover_blocked:
-            # Разбиваем длинный текст на строки
-            reason_lines = разбить_текст_на_строки(game.map_hover_reason, tip_width - 30, game.font_small)
-            hint_lines = разбить_текст_на_строки(f"Совет: {game.map_hover_hint}", tip_width - 30, game.font_small)
+            tip_width = 380
+            reason = game.map_hover_reason or "Причина неизвестна"
+            hint = game.map_hover_hint or "Попробуй позже"
 
-            # Считаем итоговую высоту (заголовок + текст причины + отступ + текст совета)
-            tip_height = 40 + (len(reason_lines) * 20) + 10 + (len(hint_lines) * 20) + 10
+            reason_lines = разбить_текст_на_строки(reason, tip_width - 30, game.font_small)
+            hint_lines = разбить_текст_на_строки(f"Совет: {hint}", tip_width - 30, game.font_small)
 
-            # Проверка, чтобы тултип не улетел за края экрана
-            if tip_x + tip_width > WIDTH: tip_x = mouse_pos[0] - tip_width - 20
-            if tip_y + tip_height > HEIGHT: tip_y = mouse_pos[1] - tip_height - 20
+            tip_height = 10 + 28 + len(reason_lines) * line_h + 10 + len(hint_lines) * line_h + 10
+
+            if tip_x + tip_width > WIDTH:
+                tip_x = mouse_pos[0] - tip_width - 20
+            if tip_y + tip_height > HEIGHT:
+                tip_y = mouse_pos[1] - tip_height - 20
 
             tip_rect = pygame.Rect(tip_x, tip_y, tip_width, tip_height)
             _draw_panel(game.screen, tip_rect, bg_top=(40, 10, 10), bg_bottom=(20, 5, 5), border=BLOOD_RED)
 
-            # Заголовок
             t1 = game.font_small.render(f"ЗАКРЫТО: {game.map_hover_location}", True, BLOOD_RED)
             game.screen.blit(t1, (tip_x + 15, tip_y + 10))
 
-            # Причина (построчно)
             y_off = tip_y + 38
             for line in reason_lines:
                 t2 = game.font_small.render(line, True, WHITE)
                 game.screen.blit(t2, (tip_x + 15, y_off))
-                y_off += 20
+                y_off += line_h
 
-            y_off += 10  # Отступ перед советом
+            y_off += 10
 
-            # Совет (построчно)
             for line in hint_lines:
                 t3 = game.font_small.render(line, True, GOLD)
                 game.screen.blit(t3, (tip_x + 15, y_off))
-                y_off += 20
+                y_off += line_h
 
         else:
             локация_данные = локации.локации.get(game.map_hover_location, {})
@@ -207,12 +198,13 @@ def draw_map(game):
                 цвет_сложности = HEALTH_RED
                 звезды = "5/5"
 
-            # Для открытых локаций тоже можно сделать чуть шире
             tip_width = 250
             tip_height = 85
 
-            if tip_x + tip_width > WIDTH: tip_x = mouse_pos[0] - tip_width - 20
-            if tip_y + tip_height > HEIGHT: tip_y = mouse_pos[1] - tip_height - 20
+            if tip_x + tip_width > WIDTH:
+                tip_x = mouse_pos[0] - tip_width - 20
+            if tip_y + tip_height > HEIGHT:
+                tip_y = mouse_pos[1] - tip_height - 20
 
             tip_rect = pygame.Rect(tip_x, tip_y, tip_width, tip_height)
             _draw_panel(game.screen, tip_rect, bg_top=(20, 30, 40), bg_bottom=(10, 15, 25), border=GOLD)
@@ -225,9 +217,9 @@ def draw_map(game):
             game.screen.blit(t2, (tip_x + 15, tip_y + 35))
             game.screen.blit(t3, (tip_x + 15, tip_y + 55))
 
-    # 5. Кнопка "НАЗАД"
     back_rect = pygame.Rect(WIDTH // 2 - 100, HEIGHT - 70, 200, 45)
     hover_back = back_rect.collidepoint(mouse_pos)
+    _hover_sound(game, ("map_back",), hover_back)
 
     pygame.draw.rect(game.screen, (0, 0, 0, 100), back_rect.move(0, 2), border_radius=6)
     if hover_back:
@@ -238,24 +230,33 @@ def draw_map(game):
         pygame.draw.rect(game.screen, GOLD, back_rect, 2, border_radius=6)
         back_text = game.font_medium.render("НАЗАД", True, WHITE)
 
-    game.screen.blit(back_text,
-                     (back_rect.centerx - back_text.get_width() // 2, back_rect.centery - back_text.get_height() // 2))
+    game.screen.blit(back_text, (
+        back_rect.centerx - back_text.get_width() // 2,
+        back_rect.centery - back_text.get_height() // 2
+    ))
     game.map_close_button = back_rect
 
 
 def handle_map_click(game, pos):
     """Обработка кликов на карте."""
+    if getattr(game, 'режим', None) != "карта":
+        return
+
     if hasattr(game, 'map_close_button') and game.map_close_button.collidepoint(pos):
+        play_ui_sound("click", volume=0.5)
         if hasattr(game, 'previous_mode') and game.previous_mode == "эксплорейшн":
             game.режим = "эксплорейшн"
         else:
             game.режим = "игра"
         return
 
-    # Проверка кликов по доступным локациям
     for название, rect in getattr(game, 'доступные_локации', {}).items():
         if rect.collidepoint(pos):
-            print(f"🎯 КЛИК ПО ЛОКАЦИИ: {название}")
+            if название == game.текущая_локация:
+                game.add_to_log("Ты уже здесь.")
+                return
+            play_ui_sound("click", volume=0.5)
+            print(f"КЛИК ПО ЛОКАЦИИ: {название}")
 
             инвентарь_словарь = {}
             for предмет in game.игрок["инвентарь"]:
@@ -266,34 +267,33 @@ def handle_map_click(game, pos):
                 return
 
             барьер_найден = False
-            for локация_источник, барьеры_локации in барьеры.барьеры.items():
-                for барьер_ключ, барьер in барьеры_локации.items():
-                    if барьер["локация_назначения"] == название:
-                        барьер_найден = True
+            for барьер_ключ, барьер in барьеры.барьеры.get(game.текущая_локация, {}).items():
+                if барьер["локация_назначения"] == название:
+                    барьер_найден = True
 
-                        успех, сообщение, новый_инвентарь = барьеры.открыть_локацию_через_барьер(
-                            game.текущая_локация, название, инвентарь_словарь
-                        )
+                    успех, сообщение, новый_инвентарь = барьеры.открыть_локацию_через_барьер(
+                        game.текущая_локация, название, инвентарь_словарь
+                    )
 
-                        if успех:
-                            game.игрок["инвентарь"] = []
-                            for предмет, колво in новый_инвентарь.items():
-                                game.игрок["инвентарь"].extend([предмет] * колво)
-                            game.add_to_log(сообщение)
-                            барьеры.открытые_барьеры.add(название)
-                            game.change_location(название)
-                            return
-                        else:
-                            game.add_to_log(сообщение)
-                            return
+                    if успех:
+                        game.игрок["инвентарь"] = []
+                        for предмет, колво in новый_инвентарь.items():
+                            game.игрок["инвентарь"].extend([предмет] * колво)
+                        game.add_to_log(сообщение)
+                        барьеры.открытые_барьеры.add(название)
+                        game.change_location(название)
+                        return
+                    else:
+                        game.add_to_log(сообщение)
+                        return
 
             if not барьер_найден:
                 game.change_location(название)
                 return
 
-    # Клик по заблокированной
     for название, данные in getattr(game, 'заблокированные_локации', {}).items():
         if данные["rect"].collidepoint(pos):
+            play_ui_sound("click", volume=0.5)
             game.add_to_log(данные["причина"])
             if данные["подсказка"]:
                 game.add_to_log(данные["подсказка"])

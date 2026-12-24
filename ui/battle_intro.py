@@ -12,18 +12,16 @@ def start_battle_animation(game):
     game.battle_start_alpha = 0
     game.battle_start_scale = 0.3
 
-    # 1. КЭШИРУЕМ ШРИФТ
     try:
         game.battle_font = pygame.font.Font(None, 120)
         game.battle_font_shadow = pygame.font.Font(None, 120)
         game.battle_text = game.battle_font.render("БОЙ!", True, GOLD)
         game.battle_text_shadow = game.battle_font_shadow.render("БОЙ!", True, (40, 10, 0))
-    except:
+    except Exception:
         game.battle_font = game.font_large
         game.battle_text = game.font_large.render("БОЙ!", True, GOLD)
         game.battle_text_shadow = game.font_large.render("БОЙ!", True, (40, 10, 0))
 
-    # 2. КЭШИРУЕМ ИСКРЫ (создаем поверхность для каждой искры один раз)
     game.battle_sparks = []
     for _ in range(40):
         size = random.randint(2, 6)
@@ -39,7 +37,6 @@ def start_battle_animation(game):
             "size": size
         })
 
-    # 3. КЭШИРУЕМ КОЛЬЦА (создаем 3 заготовки разного размера)
     game.battle_rings = []
     for i in range(3):
         radius = 300
@@ -47,7 +44,7 @@ def start_battle_animation(game):
         pygame.draw.circle(surf, (255, 215, 0), (radius, radius), radius, width=8)
         game.battle_rings.append(surf)
 
-    print("🎬 Анимация начала боя запущена (оптимизировано)!")
+    print("Анимация начала боя запущена (оптимизировано)!")
 
 
 def update_battle_animation(game):
@@ -84,7 +81,6 @@ def draw_battle_start_animation(game):
     progress = 1 - (game.battle_start_timer / BATTLE_ANIM_DURATION)
     center_x, center_y = WIDTH // 2, HEIGHT // 2
 
-    # 1. Вспышка
     if progress < 0.15:
         flash_alpha = int(255 * (1 - progress / 0.15))
         flash_surf = pygame.Surface((WIDTH, HEIGHT))
@@ -92,12 +88,11 @@ def draw_battle_start_animation(game):
         flash_surf.set_alpha(flash_alpha)
         screen.blit(flash_surf, (0, 0))
 
-    # 2. Кольца (просто масштабируем и меняем прозрачность готовых поверхностей)
     if 0.05 < progress < 0.6:
         for ring_idx in range(3):
             ring_phase = (progress - 0.05 - ring_idx * 0.08) / 0.3
             if 0 < ring_phase < 1:
-                scale = ring_phase * 2.0  # От 0 до 2
+                scale = ring_phase * 2.0
                 alpha = int(200 * (1 - ring_phase))
 
                 if alpha > 0 and scale > 0:
@@ -107,7 +102,6 @@ def draw_battle_start_animation(game):
                     scaled_ring.set_alpha(alpha)
                     screen.blit(scaled_ring, (center_x - new_size // 2, center_y - new_size // 2))
 
-    # 3. Искры (просто блитим готовые картинки)
     if 0.1 < progress < 0.7 and hasattr(game, "battle_sparks"):
         spark_phase = (progress - 0.1) / 0.6
         for spark in game.battle_sparks:
@@ -117,11 +111,9 @@ def draw_battle_start_animation(game):
             alpha = int(255 * (1 - spark_phase))
 
             if 0 <= x <= WIDTH and 0 <= y <= HEIGHT and alpha > 0:
-                spark_surf = spark["surf"].copy()
-                spark_surf.set_alpha(alpha)
-                screen.blit(spark_surf, (x - spark["size"], y - spark["size"]))
+                spark["surf"].set_alpha(alpha)
+                screen.blit(spark["surf"], (x - spark["size"], y - spark["size"]))
 
-    # 4. Текст (БОЙ!)
     if 0.05 < progress < 0.7 and game.battle_start_alpha > 0:
         if progress < 0.15:
             scale_t = (progress - 0.05) / 0.1
@@ -133,16 +125,19 @@ def draw_battle_start_animation(game):
             scale = 1.0 + math.sin((progress - 0.25) * 15) * 0.02
 
         if scale > 0:
-            # Масштабируем уже готовый текст
-            text = pygame.transform.smoothscale(game.battle_text, (int(game.battle_text.get_width() * scale),
-                                                                   int(game.battle_text.get_height() * scale)))
-            shadow = pygame.transform.smoothscale(game.battle_text_shadow,
-                                                  (int(game.battle_text_shadow.get_width() * scale),
-                                                   int(game.battle_text_shadow.get_height() * scale)))
+            text = pygame.transform.smoothscale(
+                game.battle_text,
+                (int(game.battle_text.get_width() * scale),
+                 int(game.battle_text.get_height() * scale))
+            )
+            shadow = pygame.transform.smoothscale(
+                game.battle_text_shadow,
+                (int(game.battle_text_shadow.get_width() * scale),
+                 int(game.battle_text_shadow.get_height() * scale))
+            )
 
             text_rect = text.get_rect(center=(center_x, center_y))
 
-            # Тень
             shadow_surf = pygame.Surface(text_rect.size, pygame.SRCALPHA)
             shadow_surf.blit(shadow, (0, 0))
             shadow_surf.set_alpha(game.battle_start_alpha)
@@ -150,7 +145,6 @@ def draw_battle_start_animation(game):
             for offx, offy in [(-3, -3), (3, -3), (-3, 3), (3, 3), (0, 5)]:
                 screen.blit(shadow_surf, (text_rect.x + offx, text_rect.y + offy))
 
-            # Сам текст
             text_surf = pygame.Surface(text_rect.size, pygame.SRCALPHA)
             text_surf.blit(text, (0, 0))
             text_surf.set_alpha(game.battle_start_alpha)

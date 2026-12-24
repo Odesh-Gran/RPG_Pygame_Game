@@ -1,5 +1,6 @@
 import pygame
 from config import *
+from ui.widgets import play_ui_sound
 
 
 # ===== ВСПОМОГАТЕЛЬНЫЕ =====
@@ -20,10 +21,8 @@ def _draw_icon_circle(surface, cx, cy, radius, color, border=GOLD, border_w=2):
 
 def _draw_lock_icon(surface, cx, cy, size=14, color=(150, 150, 150)):
     """Замок (без эмодзи) — прямоугольник + дужка."""
-    # Корпус
     body = pygame.Rect(cx - size // 2, cy - size // 4, size, int(size * 0.75))
     pygame.draw.rect(surface, color, body, border_radius=2)
-    # Дужка
     arc_rect = pygame.Rect(cx - size // 3, cy - size // 2, int(size * 0.66), int(size * 0.6))
     pygame.draw.arc(surface, color, arc_rect, 0, 3.14, 2)
 
@@ -38,12 +37,24 @@ def _draw_tooltip(surface, text, x, y, font, color=WHITE, bg=(10, 10, 20, 240), 
     surface.blit(tip, (x, y + 2))
 
 
+def _hover_sound(game, key, is_hover):
+    """Проигрывает hover-звук при входе курсора на элемент с данным ключом."""
+    if not hasattr(game, '_hover_rects'):
+        game._hover_rects = set()
+    was_hover = key in game._hover_rects
+    if is_hover and not was_hover:
+        play_ui_sound("hover", volume=0.35)
+    if is_hover:
+        game._hover_rects.add(key)
+    else:
+        game._hover_rects.discard(key)
+
+
 # ===== ОСНОВНАЯ ОТРИСОВКА =====
 
 def draw_skills_menu(game):
     """Меню навыков — красивая версия."""
 
-    # Анимация появления
     if not hasattr(game, 'skills_animation_progress'):
         game.skills_animation_progress = 0
     if game.skills_animation_progress < 1:
@@ -51,7 +62,6 @@ def draw_skills_menu(game):
         if game.skills_animation_progress > 1:
             game.skills_animation_progress = 1
 
-    # Фон
     if hasattr(game, 'backgrounds') and game.текущая_локация in game.backgrounds:
         game.screen.blit(game.backgrounds[game.текущая_локация], (0, 0))
     else:
@@ -61,7 +71,6 @@ def draw_skills_menu(game):
     overlay.fill((0, 0, 0, 200))
     game.screen.blit(overlay, (0, 0))
 
-    # Панель
     panel_width = 900
     panel_height = 600
     start_y = -panel_height
@@ -70,7 +79,6 @@ def draw_skills_menu(game):
     panel_x = WIDTH // 2 - panel_width // 2
     panel_rect = pygame.Rect(panel_x, panel_y, panel_width, panel_height)
 
-    # Градиент
     panel_surf = pygame.Surface((panel_width, panel_height), pygame.SRCALPHA)
     for i in range(panel_height):
         ratio = i / max(1, panel_height - 1)
@@ -114,11 +122,10 @@ def draw_skills_menu(game):
 
         is_active = (game.current_skill_tab == tab["id"])
         is_hover = tab_rect.collidepoint(mouse_pos)
+        _hover_sound(game, ("tab", tab["id"]), is_hover)
 
-        # Тень
         _draw_shadow_rect(game.screen, tab_rect, offset=3)
 
-        # Фон
         if is_active:
             bg_color = GOLD
             border_color = (255, 230, 140)
@@ -135,16 +142,13 @@ def draw_skills_menu(game):
         pygame.draw.rect(game.screen, bg_color, tab_rect, border_radius=8)
         pygame.draw.rect(game.screen, border_color, tab_rect, 2, border_radius=8)
 
-        # Текст
         label_text = game.font_small.render(tab["label"], True, text_color)
         game.screen.blit(label_text, (tab_rect.x + 12, tab_rect.centery - label_text.get_height() // 2))
 
-    # Заголовок
     title_text = "ПРОФЕССИОНАЛЬНЫЕ НАВЫКИ" if game.current_skill_tab == "prof" else "БОЕВЫЕ НАВЫКИ"
     title = game.font_large.render(title_text, True, GOLD)
     game.screen.blit(title, (panel_x + panel_width // 2 - title.get_width() // 2, panel_y + 20))
 
-    # Линия
     line_y = panel_y + 65
     pygame.draw.line(game.screen, (70, 60, 40), (panel_x + 40, line_y), (panel_x + panel_width - 40, line_y), 1)
 
@@ -228,36 +232,30 @@ def draw_skills_menu(game):
 
             row_rect = pygame.Rect(panel_x + 40, skills_y + i * 85, panel_width - 80, 75)
             is_hover = row_rect.collidepoint(mouse_pos)
+            _hover_sound(game, ("prof_row", skill["key"]), is_hover)
 
             _draw_shadow_rect(game.screen, row_rect, offset=2)
 
-            # Фон
             bg_col = (45, 40, 30) if is_hover else (22, 22, 38)
             border_col = GOLD if is_hover else (45, 45, 65)
             pygame.draw.rect(game.screen, bg_col, row_rect, border_radius=6)
             pygame.draw.rect(game.screen, border_col, row_rect, 1, border_radius=6)
 
-            # Цветная полоска слева
             pygame.draw.rect(game.screen, skill["color"],
                              (row_rect.x, row_rect.y + 4, 4, row_rect.height - 8), border_radius=2)
 
-            # Иконка
             _draw_icon_circle(game.screen, row_rect.x + 40, row_rect.y + 37, 22,
                               skill["color"], border=GOLD)
 
-            # Название
             name_text = game.font_medium.render(skill["name"], True, skill["color"])
             game.screen.blit(name_text, (row_rect.x + 75, row_rect.y + 10))
 
-            # Описание
             desc_text = game.font_small.render(desc, True, GRAY)
             game.screen.blit(desc_text, (row_rect.x + 75, row_rect.y + 38))
 
-            # Уровень
             lvl_text = game.font_small.render(f"Уровень {value}/{max_value}", True, WHITE)
             game.screen.blit(lvl_text, (row_rect.x + 400, row_rect.y + 15))
 
-            # Полоса
             bar_x = row_rect.x + 400
             bar_y = row_rect.y + 42
             bar_w = 200
@@ -267,10 +265,10 @@ def draw_skills_menu(game):
             if fill_w > 0:
                 pygame.draw.rect(game.screen, skill["color"], (bar_x, bar_y, fill_w, bar_h), border_radius=4)
 
-            # Кнопка "+"
             if points_prof > 0 and value < max_value:
                 plus_rect = pygame.Rect(row_rect.right - 60, row_rect.y + 20, 40, 35)
                 h_plus = plus_rect.collidepoint(mouse_pos)
+                _hover_sound(game, ("prof_plus", skill["key"]), h_plus)
 
                 _draw_shadow_rect(game.screen, plus_rect, offset=2)
 
@@ -300,7 +298,6 @@ def draw_skills_menu(game):
                 if idx >= 3:
                     break
 
-                # Заголовок ветки
                 branch_rect = pygame.Rect(колонка_x[idx] + 10, skills_y - 10, колонка_ширина - 20, 30)
                 pygame.draw.rect(game.screen, (28, 28, 46), branch_rect, border_radius=4)
                 pygame.draw.rect(game.screen, (90, 80, 50), branch_rect, 1, border_radius=4)
@@ -324,7 +321,6 @@ def draw_skills_menu(game):
                     заблокирован = len(недостающие) > 0
                     is_learned = skill_id in выученные
 
-                    # Цвет названия
                     if заблокирован:
                         name_color = (100, 100, 100)
                     elif is_learned:
@@ -340,10 +336,10 @@ def draw_skills_menu(game):
 
                     row_rect = pygame.Rect(колонка_x[idx] + 10, y_offset, колонка_ширина - 20, 58)
                     is_hover = row_rect.collidepoint(mouse_pos)
+                    _hover_sound(game, ("combat_row", skill_id), is_hover)
 
                     _draw_shadow_rect(game.screen, row_rect, offset=2)
 
-                    # Фон
                     if заблокирован:
                         bg_col = (18, 18, 28)
                         border_col = (50, 50, 60)
@@ -354,37 +350,30 @@ def draw_skills_menu(game):
                     pygame.draw.rect(game.screen, bg_col, row_rect, border_radius=6)
                     pygame.draw.rect(game.screen, border_col, row_rect, 1, border_radius=6)
 
-                    # Цветная полоска слева
                     if not заблокирован:
                         strip_color = BLOOD_RED if skill_type == "активный" else HEALTH_GREEN
                         pygame.draw.rect(game.screen, strip_color,
                                          (row_rect.x, row_rect.y + 4, 3, row_rect.height - 8), border_radius=2)
 
-                    # Иконка
                     icon_color = BLOOD_RED if skill_type == "активный" else HEALTH_GREEN
                     _draw_icon_circle(game.screen, row_rect.x + 30, row_rect.y + 29, 14,
                                       icon_color if not заблокирован else (80, 80, 80),
                                       border=GOLD if not заблокирован else (80, 80, 80), border_w=1)
 
-                    # Название
                     name_text = game.font_small.render(skill_name, True, name_color)
                     game.screen.blit(name_text, (row_rect.x + 50, row_rect.y + 8))
 
-                    # Тип + КД
                     type_surf = game.font_tiny.render(type_text, True, (120, 120, 120) if заблокирован else WHITE)
                     game.screen.blit(type_surf, (row_rect.x + 50, row_rect.y + 26))
 
-                    # Описание
                     desc_short = skill_desc[:18] + "..." if len(skill_desc) > 18 else skill_desc
                     desc_text = game.font_tiny.render(desc_short, True, (80, 80, 80) if заблокирован else GRAY)
                     game.screen.blit(desc_text, (row_rect.x + 50, row_rect.y + 42))
 
-                    # Статус / кнопка
                     if is_learned:
                         learned_text = game.font_tiny.render("ВЫУЧЕНО", True, HEALTH_GREEN)
                         game.screen.blit(learned_text, (row_rect.right - 70, row_rect.y + 22))
                     elif заблокирован:
-                        # Замок (без эмодзи)
                         _draw_lock_icon(game.screen, row_rect.right - 35, row_rect.y + 28, size=16, color=(120, 120, 120))
 
                         if is_hover:
@@ -403,6 +392,7 @@ def draw_skills_menu(game):
                     elif points_combat > 0:
                         btn_rect = pygame.Rect(row_rect.right - 65, row_rect.y + 17, 55, 24)
                         h_btn = btn_rect.collidepoint(mouse_pos)
+                        _hover_sound(game, ("combat_learn", skill_id), h_btn)
 
                         _draw_shadow_rect(game.screen, btn_rect, offset=1)
 
@@ -425,6 +415,7 @@ def draw_skills_menu(game):
     # ===== КНОПКА НАЗАД =====
     back_rect = pygame.Rect(panel_x + panel_width // 2 - 100, panel_y + panel_height - 60, 200, 44)
     h_back = back_rect.collidepoint(mouse_pos)
+    _hover_sound(game, ("back",), h_back)
 
     _draw_shadow_rect(game.screen, back_rect, offset=3, radius=6)
 

@@ -1,19 +1,32 @@
 import os
 import math
 import random
+import pygame
 from config import *
 from entities import items as предметы
-from ui.widgets import draw_health_bar, draw_mana_bar, разбить_текст_на_строки
+from ui.widgets import draw_health_bar, draw_mana_bar, разбить_текст_на_строки, play_ui_sound
 from loaders.skill_loader import SkillLoader
 
 
 # ===== ВСПОМОГАТЕЛЬНЫЕ =====
 
+def _hover_sound(game, key, is_hover):
+    """Проигрывает hover-звук при входе курсора на элемент."""
+    if not hasattr(game, '_hover_rects'):
+        game._hover_rects = set()
+    was_hover = key in game._hover_rects
+    if is_hover and not was_hover:
+        play_ui_sound("hover", volume=0.35)
+    if is_hover:
+        game._hover_rects.add(key)
+    else:
+        game._hover_rects.discard(key)
+
+
 def _draw_panel_bg(surface, rect, bg=(20, 22, 40, 220), border=GOLD, radius=10, corners=True):
     """Универсальная панель с фоном, рамкой и уголками."""
     panel = pygame.Surface((rect.width, rect.height), pygame.SRCALPHA)
 
-    # Градиент
     for i in range(rect.height):
         ratio = i / max(1, rect.height - 1)
         r = int(bg[0] + 10 * ratio)
@@ -45,11 +58,100 @@ def _draw_card(game, rect, title, is_enemy=False):
     _draw_panel_title(game.screen, rect, title, game.font_medium)
 
 
+def _draw_crown(surface, cx, cy, size=28, color=GOLD):
+    """Рисует корону примитивами. cx, cy — центр короны."""
+    w = size
+    h = int(size * 0.7)
+
+    base_rect = pygame.Rect(cx - w // 2, cy, w, int(h * 0.4))
+    pygame.draw.rect(surface, color, base_rect, border_radius=3)
+
+    for dx in [-w // 3, 0, w // 3]:
+        tip_x = cx + dx
+        tip_y = cy - int(h * 0.6)
+        left = (cx + dx - w // 6, cy)
+        right = (cx + dx + w // 6, cy)
+        pygame.draw.polygon(surface, color, [left, (tip_x, tip_y), right])
+
+    for dx in [-w // 3, 0, w // 3]:
+        pygame.draw.circle(surface, BLOOD_RED, (cx + dx, cy + int(h * 0.2)), max(2, size // 10))
+
+    pygame.draw.rect(surface, BLACK, base_rect, 1, border_radius=3)
+
+
+def _get_status_icons(game):
+    """Ленивая загрузка иконок статусов. Кэшируется в game.status_icons."""
+    if not hasattr(game, 'status_icons'):
+        game.status_icons = {}
+        paths = {
+            "bleed": "assets/ui/status/bleed.png",
+            "stun": "assets/ui/status/stun.png",
+            "weaken": "assets/ui/status/weaken.png",
+        }
+        for key, path in paths.items():
+            try:
+                if os.path.exists(path):
+                    img = pygame.image.load(path).convert_alpha()
+                    game.status_icons[key] = pygame.transform.scale(img, (28, 28))
+                else:
+                    print(f"Иконка статуса не найдена: {path}")
+                    game.status_icons[key] = None
+            except Exception as e:
+                print(f"Ошибка загрузки иконки статуса {key}: {e}")
+                game.status_icons[key] = None
+    return game.status_icons
+
+
+def _draw_enemy_statuses(game, card_x, card_y, card_w):
+    """Рисует иконки статусов врага под HP-баром."""
+    icons = _get_status_icons(game)
+
+    статусы = []
+    battle = getattr(game, 'battle', None)
+    if battle is not None:
+        if getattr(battle, 'enemy_bleed_duration', 0) > 0:
+            статусы.append(("bleed", battle.enemy_bleed_duration, (200, 50, 50)))
+        if getattr(battle, 'enemy_stunned', False):
+            статусы.append(("stun", 1, (255, 220, 50)))
+        if getattr(battle, 'enemy_weakened_duration', 0) > 0:
+            статусы.append(("weaken", battle.enemy_weakened_duration, (80, 150, 255)))
+
+    if not статусы:
+        return
+
+    icon_size = 28
+    spacing = 6
+    total_w = len(статусы) * (icon_size + spacing) - spacing
+    start_x = card_x + card_w // 2 - total_w // 2
+    y = card_y
+
+    for i, (name, duration, color) in enumerate(статусы):
+        x = start_x + i * (icon_size + spacing)
+        icon_rect = pygame.Rect(x, y, icon_size, icon_size)
+
+        pygame.draw.rect(game.screen, (20, 20, 30), icon_rect, border_radius=6)
+        pygame.draw.rect(game.screen, color, icon_rect, 2, border_radius=6)
+
+        icon = icons.get(name)
+        if icon:
+            game.screen.blit(icon, (x, y))
+        else:
+            symbol = {"bleed": "К", "stun": "О", "weaken": "С"}.get(name, "?")
+            sym_surf = game.font_small.render(symbol, True, color)
+            game.screen.blit(sym_surf, (icon_rect.centerx - sym_surf.get_width() // 2,
+                                        icon_rect.centery - sym_surf.get_height() // 2 - 2))
+
+        dur_surf = game.font_tiny.render(str(duration), True, WHITE)
+        dur_bg = pygame.Surface((dur_surf.get_width() + 4, dur_surf.get_height()), pygame.SRCALPHA)
+        dur_bg.fill((0, 0, 0, 200))
+        game.screen.blit(dur_bg, (icon_rect.right - dur_bg.get_width() + 2, icon_rect.bottom - dur_bg.get_height() + 2))
+        game.screen.blit(dur_surf, (icon_rect.right - dur_surf.get_width() + 4, icon_rect.bottom - dur_surf.get_height() + 2))
+
+
 # ===== ОСНОВНОЙ ЭКРАН БОЯ =====
 
 def draw_battle(game):
     """Экран боя в едином стиле."""
-    # Фон
     try:
         table_bg = pygame.image.load("assets/backgrounds/battle_table.png").convert()
         table_bg = pygame.transform.scale(table_bg, (WIDTH, HEIGHT))
@@ -65,20 +167,11 @@ def draw_battle(game):
             pygame.draw.line(overlay, (40, 25, 20, alpha), (0, y), (WIDTH, y))
         game.screen.blit(overlay, (0, 0))
 
-    # ===== КАРТОЧКИ =====
     _draw_player_card(game)
     _draw_enemy_card(game)
-
-    # ===== ЦЕНТР: ЛОГ =====
     _draw_battle_log(game)
-
-    # ===== НИЗ: ДЕЙСТВИЯ =====
     _draw_action_panel(game)
-
-    # ===== ЛЕВЫЙ НИЗ: НАВЫКИ =====
     draw_skill_buttons(game)
-
-    # ===== ПРАВЫЙ НИЗ: ПОЯС =====
     _draw_belt_panel(game)
 
 
@@ -93,11 +186,9 @@ def _draw_player_card(game):
 
     _draw_card(game, card_rect, "ТЫ")
 
-    # Спрайт
     sprite_y = card_y + 55
     sprite_x = card_x + card_w // 2 - game.player_size // 2
 
-    # === АНИМАЦИЯ ИГРОКА ===
     offset_x, offset_y, angle = 0, 0, 0
     if getattr(game, 'player_attack_timer', 0) > 0:
         progress = 1 - (game.player_attack_timer / 15.0)
@@ -114,7 +205,6 @@ def _draw_player_card(game):
                                         sprite_y + game.player_size // 2 + offset_y))
         game.screen.blit(rotated, rect)
 
-    # HP / MP
     hp_y = sprite_y + game.player_size + 15
     draw_health_bar(game, card_x + 25, hp_y, card_w - 50, 22,
                     game.игрок['здоровье'], game.игрок['макс_здоровье'])
@@ -123,7 +213,6 @@ def _draw_player_card(game):
     draw_mana_bar(game, card_x + 25, mp_y, card_w - 50, 20,
                   game.игрок.get('мана', 0), game.игрок.get('макс_мана', 50))
 
-    # Экипировка
     eq_y = mp_y + 30
     if game.игрок.get('оружие'):
         weapon_data = предметы.предметы.get(game.игрок['оружие'], {})
@@ -152,7 +241,6 @@ def _draw_player_card(game):
 # ===== КАРТОЧКА ВРАГА =====
 
 def _draw_enemy_card(game):
-    # Высота карточки увеличена до 480, чтобы влезло больше текста
     card_w = 340
     card_h = 480
     card_x = WIDTH - card_w - 40
@@ -162,16 +250,14 @@ def _draw_enemy_card(game):
     enemy_name = game.current_enemy.replace('_', ' ').upper()
     _draw_card(game, card_rect, enemy_name, is_enemy=True)
 
-    # Спрайт
     sprite_y = card_y + 55
     sprite_x = card_x + card_w // 2 - game.enemy_size // 2
 
-    # === АНИМАЦИЯ ВРАГА ===
     offset_x, offset_y, angle = 0, 0, 0
     if getattr(game, 'enemy_attack_timer', 0) > 0:
         progress = 1 - (game.enemy_attack_timer / 15.0)
-        offset_x = -int(40 * math.sin(progress * math.pi))  # Летит влево
-        angle = -15 * math.sin(progress * math.pi)  # Наклон влево
+        offset_x = -int(40 * math.sin(progress * math.pi))
+        angle = -15 * math.sin(progress * math.pi)
         game.enemy_attack_timer -= 1
     if getattr(game, 'enemy_hit_timer', 0) > 0:
         offset_x += random.randint(-5, 5)
@@ -183,24 +269,28 @@ def _draw_enemy_card(game):
                                         sprite_y + game.enemy_size // 2 + offset_y))
         game.screen.blit(rotated, rect)
 
-    # HP
+    # ===== КОРОНА ДЛЯ БОССОВ И МИНИ-БОССОВ =====
+    особенности = game.enemy_data.get("особенности", {})
+    if особенности.get("босс") or особенности.get("мини_босс"):
+        crown_y = sprite_y - 60
+        _draw_crown(game.screen, card_x + card_w // 2, crown_y, size=28, color=GOLD)
+
     hp_y = sprite_y + game.enemy_size + 15
     draw_health_bar(game, card_x + 25, hp_y, card_w - 50, 24,
                     game.enemy_health, game.enemy_data["здоровье"])
 
-    # Статы
-    stats_y = hp_y + 40
+    # ===== СТАТУСЫ ПОД HP-БАРОМ =====
+    _draw_enemy_statuses(game, card_x, hp_y + 30, card_w)
+
+    stats_y = hp_y + 70
     if "сила" in game.enemy_data:
         s = game.font_small.render(f"СИЛА: {game.enemy_data['сила']}", True, BLOOD_RED)
         game.screen.blit(s, (card_x + 25, stats_y))
         stats_y += 22
 
-    # ===== НАГРАДА =====
     if "награда" in game.enemy_data:
         награда = game.enemy_data["награда"]
         if isinstance(награда, (list, tuple)) and len(награда) >= 2:
-
-            # Если первый элемент — это список, склеиваем его
             if isinstance(награда[0], (list, tuple)):
                 items_str = ", ".join(str(x) for x in награда[0])
             else:
@@ -208,7 +298,6 @@ def _draw_enemy_card(game):
 
             reward_exp = награда[1]
 
-            # Формируем текст и разбиваем его на строки
             full_reward_str = f"НАГРАДА: {items_str} (+{reward_exp} опыта)"
             reward_lines = разбить_текст_на_строки(full_reward_str, card_w - 50, game.font_small)
 
@@ -219,11 +308,9 @@ def _draw_enemy_card(game):
 
             stats_y += len(reward_lines[:2]) * 20 + 5
 
-    # ===== РЕДКИЙ ЛУТ =====
     редкий_дроп = game.enemy_data.get("редкий_дроп", [])
     шанс_редкого = game.enemy_data.get("шанс_редкого_дропа", 0)
 
-    # Поддержка старого формата (когда шанс лежал внутри особенностей)
     if шанс_редкого == 0 and "особенности" in game.enemy_data:
         шанс_редкого = game.enemy_data["особенности"].get("шанс_редкого_дропа", 0)
 
@@ -237,21 +324,17 @@ def _draw_enemy_card(game):
         if шанс_редкого > 0:
             full_rare_str += f" ({шанс_редкого}%)"
 
-        # Разбиваем на строки и выводим красноватым цветом
         rare_lines = разбить_текст_на_строки(full_rare_str, card_w - 50, game.font_small)[:2]
 
         for i, line in enumerate(rare_lines):
-            r = game.font_small.render(line, True, (255, 80, 80))  # Ярко-красный
+            r = game.font_small.render(line, True, (255, 80, 80))
             game.screen.blit(r, (card_x + 25, stats_y + i * 20))
 
         stats_y += len(rare_lines[:2]) * 20 + 5
 
-    # ===== ОПИСАНИЕ =====
     desc = game.enemy_data.get("описание", "")
     if desc:
-        # Используем font_small вместо font_tiny, даём 4 строки
         lines = разбить_текст_на_строки(desc, card_w - 50, game.font_small)[:4]
-
         for i, line in enumerate(lines):
             t = game.font_small.render(line, True, (200, 200, 180))
             game.screen.blit(t, (card_x + 25, stats_y + 10 + i * 20))
@@ -305,8 +388,11 @@ def _draw_action_panel(game):
     game.battle_buttons = []
     mouse_pos = pygame.mouse.get_pos()
 
-    def draw_btn(rect, text, is_flee=False):
+    def draw_btn(rect, text, is_flee=False, sound_key=None):
         hover = rect.collidepoint(mouse_pos)
+        if sound_key is not None:
+            _hover_sound(game, sound_key, hover)
+
         shadow = rect.move(0, 2)
         pygame.draw.rect(game.screen, (0, 0, 0, 100), shadow, border_radius=6)
 
@@ -326,8 +412,8 @@ def _draw_action_panel(game):
     attack_rect = pygame.Rect(panel_x + 40, panel_y + 15, 140, 50)
     flee_rect = pygame.Rect(panel_x + panel_w - 180, panel_y + 15, 140, 50)
 
-    draw_btn(attack_rect, "АТАКА")
-    draw_btn(flee_rect, "ПОБЕГ", is_flee=True)
+    draw_btn(attack_rect, "АТАКА", sound_key=("battle_attack",))
+    draw_btn(flee_rect, "ПОБЕГ", is_flee=True, sound_key=("battle_flee",))
 
     game.battle_buttons.append(("attack", attack_rect))
     game.battle_buttons.append(("flee", flee_rect))
@@ -371,15 +457,13 @@ def draw_skill_buttons(game):
         стоимость = skill.get("стоимость_маны", 0)
         маны_хватает = game.игрок.get("мана", 0) >= стоимость
 
-        # КД
         кд_текущий = game.battle.skill_cooldowns.get(skill_id, 0) if hasattr(game.battle, 'skill_cooldowns') else 0
         на_кд = кд_текущий > 0
 
-        # Доступен, если хватает маны И не на КД
         доступен = маны_хватает and not на_кд
         hover = slot_rect.collidepoint(mouse_pos) and доступен
+        _hover_sound(game, ("battle_skill", skill_id), hover)
 
-        # Фон слота
         if на_кд:
             bg = (30, 30, 45)
             border = (80, 80, 80)
@@ -393,7 +477,6 @@ def draw_skill_buttons(game):
         pygame.draw.rect(game.screen, bg, slot_rect, border_radius=6)
         pygame.draw.rect(game.screen, border, slot_rect, 2, border_radius=6)
 
-        # Иконка
         if skill_id in game.skill_icons_cache:
             icon = game.skill_icons_cache[skill_id]
         else:
@@ -401,18 +484,15 @@ def draw_skill_buttons(game):
             icon = _create_skill_icon_1(skill_type)
             icon = pygame.transform.scale(icon, (slot_size - 16, slot_size - 16))
 
-        # Затемняем иконку при КД
         if на_кд:
             icon = icon.copy()
             icon.set_alpha(80)
 
         game.screen.blit(icon, (x + 8, y + 8))
 
-        # Номер
         num = game.font_tiny.render(str(i + 1), True, GOLD if доступен else GRAY)
         game.screen.blit(num, (x + 4, y + 2))
 
-        # КД поверх слота
         if на_кд:
             overlay = pygame.Surface((slot_size, slot_size), pygame.SRCALPHA)
             overlay.fill((0, 0, 0, 140))
@@ -422,13 +502,11 @@ def draw_skill_buttons(game):
             game.screen.blit(кд_текст, (x + slot_size // 2 - кд_текст.get_width() // 2,
                                         y + slot_size // 2 - кд_текст.get_height() // 2))
 
-        # MP
         if стоимость > 0:
             mp_color = (100, 200, 255) if маны_хватает else GRAY
             mp = game.font_tiny.render(f"MP{стоимость}", True, mp_color)
             game.screen.blit(mp, (x + slot_size // 2 - mp.get_width() // 2, y + slot_size - 14))
 
-        # Тултип
         if slot_rect.collidepoint(mouse_pos):
             tip_text = skill["название"]
             if на_кд:
@@ -442,7 +520,6 @@ def draw_skill_buttons(game):
             game.screen.blit(tip_bg, (tx - 8, ty - 2))
             game.screen.blit(tip, (tx, ty))
 
-        # В кнопки добавляем, даже если на КД — чтобы клик давал сообщение «на перезарядке»
         game.battle_skill_buttons.append((skill_id, slot_rect))
 
 
@@ -473,6 +550,8 @@ def _draw_belt_panel(game):
         item = пояс[i] if i < len(пояс) else None
         if item:
             hover = slot_rect.collidepoint(mouse_pos)
+            _hover_sound(game, ("battle_belt", i), hover)
+
             bg = (60, 65, 95) if hover else (40, 45, 70)
             pygame.draw.rect(game.screen, bg, slot_rect, border_radius=6)
             pygame.draw.rect(game.screen, GOLD, slot_rect, 2, border_radius=6)
@@ -484,15 +563,12 @@ def _draw_belt_panel(game):
                 n = game.font_tiny.render(item[:8], True, WHITE)
                 game.screen.blit(n, (x + slot_size // 2 - n.get_width() // 2, y + slot_size // 2 - 6))
 
-            # Номер
             num = game.font_tiny.render(str(i + 1), True, GOLD)
             game.screen.blit(num, (x + 4, y + 2))
 
-            # Клик по всему слоту
             game.belt_slots.append((i, slot_rect))
 
             if hover:
-                # Тултип
                 tip = game.font_small.render(item, True, WHITE)
                 tip_bg = pygame.Surface((tip.get_width() + 16, 26), pygame.SRCALPHA)
                 tip_bg.fill((10, 10, 20, 240))

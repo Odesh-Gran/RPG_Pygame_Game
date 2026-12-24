@@ -2,14 +2,15 @@ import pygame
 import os
 from config import WIDTH, HEIGHT, BLACK, DARK_BLUE, DARK_RED
 
+
 def load_close_icon(game):
     """Загружает иконку закрытия"""
     try:
         game.close_icon = pygame.image.load("assets/ui/close.png").convert_alpha()
         game.close_icon = pygame.transform.scale(game.close_icon, (40, 40))
-        print("✅ Иконка закрытия загружена")
+        print("Иконка закрытия загружена")
     except Exception as e:
-        print(f"❌ Ошибка загрузки иконки закрытия: {e}")
+        print(f"Ошибка загрузки иконки закрытия: {e}")
         game.close_icon = None
 
 
@@ -25,11 +26,10 @@ def load_action_icons(game):
         "trade": "assets/ui/buttons/trade.png",
         "craft": "assets/ui/buttons/craft.png",
         "examine": "assets/ui/buttons/examine.png",
-
-        # НОВЫЕ ИКОНКИ:
-        "rest": "assets/ui/buttons/rest.png",  # Отдохнуть
-        "chest": "assets/ui/buttons/chest.png",  # Сундук
-        "explore": "assets/ui/buttons/explore.png"  # Исследовать (для леса/склепа)
+        "rest": "assets/ui/buttons/rest.png",
+        "chest": "assets/ui/buttons/chest.png",
+        "explore": "assets/ui/buttons/explore.png",
+        "quests": "assets/ui/buttons/quests.png",
     }
 
     game.action_icons = {}
@@ -37,17 +37,16 @@ def load_action_icons(game):
         try:
             if os.path.exists(path):
                 img = pygame.image.load(path).convert_alpha()
-                # Масштабируем под размер кнопок в меню (обычно 48x48 или 56x56)
                 game.action_icons[key] = pygame.transform.scale(img, (56, 56))
             else:
-                # Если файла нет — записываем None (тогда нарисуется пустая кнопка)
                 game.action_icons[key] = None
-                print(f"⚠️ Иконка не найдена: {path}")
+                print(f"Иконка не найдена: {path}")
         except Exception as e:
-            print(f"❌ Ошибка загрузки иконки {key}: {e}")
+            print(f"Ошибка загрузки иконки {key}: {e}")
             game.action_icons[key] = None
 
     return game.action_icons
+
 
 def load_backgrounds(game):
     """Загружает фоны для всех локаций"""
@@ -71,7 +70,7 @@ def load_backgrounds(game):
             bg = pygame.transform.scale(bg, (WIDTH, HEIGHT))
             game.backgrounds[локация] = bg
         except Exception as e:
-            print(f"❌ Не удалось загрузить фон для {локация}: {e}")
+            print(f"Не удалось загрузить фон для {локация}: {e}")
             bg = pygame.Surface((WIDTH, HEIGHT))
             colors = {
                 "Холл": DARK_BLUE, "Кухня": DARK_RED, "Сад": (20, 50, 20),
@@ -81,6 +80,7 @@ def load_backgrounds(game):
             }
             bg.fill(colors.get(локация, BLACK))
             game.backgrounds[локация] = bg
+
 
 def load_item_icons(game):
     """Загружает иконки для всех предметов"""
@@ -92,16 +92,17 @@ def load_item_icons(game):
             icon = pygame.transform.scale(icon, (64, 64))
             game.item_icons[item_name] = icon
         except Exception as e:
-            print(f"❌ Не удалось загрузить {item_name}: {e}")
+            print(f"Не удалось загрузить {item_name}: {e}")
             game.item_icons[item_name] = create_placeholder_icon(item_name)
 
     for item_name in предметы.предметы.keys():
         if item_name not in game.item_icons:
             game.item_icons[item_name] = create_placeholder_icon(item_name)
 
+
 def create_placeholder_icon(item_name):
     """Создаёт иконку-заглушку для предмета на основе его реального типа"""
-    icon = pygame.Surface((32, 32), pygame.SRCALPHA)
+    icon = pygame.Surface((64, 64), pygame.SRCALPHA)
     from entities import items as предметы
 
     item_data = предметы.предметы.get(item_name, {})
@@ -128,15 +129,15 @@ def create_placeholder_icon(item_name):
     else:
         color = (150, 150, 150); symbol = "???"
 
-    pygame.draw.rect(icon, color, (0, 0, 32, 32))
-    pygame.draw.rect(icon, (200, 200, 200), (0, 0, 32, 32), 2)
+    pygame.draw.rect(icon, color, (0, 0, 64, 64))
+    pygame.draw.rect(icon, (200, 200, 200), (0, 0, 64, 64), 2)
 
     try:
-        font = pygame.font.Font(None, 16)
+        font = pygame.font.Font(None, 24)
         text = font.render(symbol, True, (255, 255, 255))
-        text_rect = text.get_rect(center=(16, 16))
+        text_rect = text.get_rect(center=(32, 32))
         icon.blit(text, text_rect)
-    except:
+    except Exception:
         pass
 
     return icon

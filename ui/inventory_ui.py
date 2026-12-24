@@ -1,7 +1,7 @@
 import pygame
 from config import *
 from entities import items as предметы
-from ui.widgets import draw_item_tooltip
+from ui.widgets import draw_item_tooltip, play_ui_sound
 
 
 # ===== Геометрия сетки слотов (единый источник для draw и drop) =====
@@ -12,6 +12,19 @@ INV_START_OFFSET_Y = 50
 
 
 # ===== Вспомогательные =====
+
+def _hover_sound(game, key, is_hover):
+    """Проигрывает hover-звук при входе курсора на элемент."""
+    if not hasattr(game, '_hover_rects'):
+        game._hover_rects = set()
+    was_hover = key in game._hover_rects
+    if is_hover and not was_hover:
+        play_ui_sound("hover", volume=0.35)
+    if is_hover:
+        game._hover_rects.add(key)
+    else:
+        game._hover_rects.discard(key)
+
 
 def _draw_panel(surface, rect, fill_top=(20, 22, 40), fill_bottom=(12, 13, 26),
                 border=GOLD, radius=8):
@@ -308,6 +321,7 @@ def draw_inventory(game):
             if index < len(слоты):
                 slot = слоты[index]
                 hover = cell_rect.collidepoint(mouse_pos)
+                _hover_sound(game, ("inv_cell", index), hover)
                 _draw_cell(game.screen, cell_rect, hover=hover, filled=(slot is not None))
 
                 if slot is not None:
@@ -336,7 +350,7 @@ def draw_inventory(game):
                             rows_visible * (INV_CELL_SIZE + INV_SPACING) - INV_SPACING)
         _draw_scrollbar(game.screen, track, game.inventory_scroll, total_rows, rows_visible)
 
-    # ===== ПОЯС (без стеков: 1 слот = 1 предмет) =====
+    # ===== ПОЯС =====
     belt_rect_panel = pygame.Rect(belt_x, equip_y, belt_w, equip_h)
     _draw_sub_panel(game.screen, belt_rect_panel)
     _draw_section_title(game.screen, belt_rect_panel, "ПОЯС", game.font_small)
@@ -353,10 +367,12 @@ def draw_inventory(game):
         y = belt_start_y + i * (belt_slot + belt_spacing)
         slot_rect = pygame.Rect(belt_start_x, y, belt_slot, belt_slot)
         game.belt_slot_rects.append((i, slot_rect))
+        belt_hover = slot_rect.collidepoint(mouse_pos)
+        _hover_sound(game, ("belt_slot", i), belt_hover)
 
         if i < len(пояс) and пояс[i] is not None:
             item = пояс[i]
-            hover = slot_rect.collidepoint(mouse_pos)
+            hover = belt_hover
             _draw_cell(game.screen, slot_rect, hover=hover, filled=True)
 
             if item in game.item_icons:
@@ -376,6 +392,7 @@ def draw_inventory(game):
             if not drag_active:
                 rm = pygame.Rect(slot_rect.right - 20, slot_rect.bottom - 20, 16, 16)
                 hov = rm.collidepoint(mouse_pos)
+                _hover_sound(game, ("belt_remove", i), hov)
                 pygame.draw.rect(game.screen, BLOOD_RED if hov else (100, 0, 0),
                                  rm, border_radius=3)
                 pygame.draw.rect(game.screen, GOLD, rm, 1, border_radius=3)
@@ -402,8 +419,9 @@ def draw_inventory(game):
 
     # ===== КНОПКА НАЗАД =====
     back_rect = pygame.Rect(panel_rect.centerx - 100, panel_rect.bottom - 55, 200, 40)
-    _draw_back_button(game.screen, back_rect, game.font_medium,
-                      hover=back_rect.collidepoint(mouse_pos))
+    back_hover = back_rect.collidepoint(mouse_pos)
+    _hover_sound(game, ("inv_back",), back_hover)
+    _draw_back_button(game.screen, back_rect, game.font_medium, hover=back_hover)
     game.inventory_back = back_rect
 
     # ===== ТУЛТИПЫ =====
@@ -423,7 +441,7 @@ def draw_inventory(game):
         for entry in game.inventory_items:
             if len(entry) == 3:
                 rect, name, _ = entry
-                if name == "belt_remove":      # 👈 только belt_remove, "belt" больше нет
+                if name == "belt_remove":
                     continue
                 if rect.collidepoint(mouse_pos):
                     hovered_item = name
@@ -452,6 +470,7 @@ def handle_inventory_click(game, pos):
 
     # ===== КНОПКА "НАЗАД" =====
     if hasattr(game, 'inventory_back') and game.inventory_back.collidepoint(pos):
+        play_ui_sound("click", volume=0.5)
         if getattr(game, 'previous_mode', None) == "эксплорейшн":
             game.режим = "эксплорейшн"
             game.previous_mode = None
@@ -461,6 +480,7 @@ def handle_inventory_click(game, pos):
 
     # ===== СНЯТИЕ С ЭКИПИРОВКИ =====
     if hasattr(game, 'equip_weapon_rect') and game.equip_weapon_rect.collidepoint(pos):
+        play_ui_sound("click", volume=0.5)
         if game.игрок.get('оружие'):
             оружие = game.игрок['оружие']
             if game.inventory.add_item(оружие, 1):
@@ -471,6 +491,7 @@ def handle_inventory_click(game, pos):
         return
 
     if hasattr(game, 'equip_armor_rect') and game.equip_armor_rect.collidepoint(pos):
+        play_ui_sound("click", volume=0.5)
         if game.игрок.get("броня"):
             броня = game.игрок["броня"]
             if not game.inventory.add_item(броня, 1):
@@ -489,6 +510,7 @@ def handle_inventory_click(game, pos):
         return
 
     if hasattr(game, 'equip_amulet_rect') and game.equip_amulet_rect.collidepoint(pos):
+        play_ui_sound("click", volume=0.5)
         if game.игрок.get("амулет"):
             амулет = game.игрок["амулет"]
             if game.inventory.add_item(амулет, 1):
@@ -509,7 +531,7 @@ def handle_inventory_click(game, pos):
                 continue
 
             if action == "belt_remove":
-                # data — индекс пояса (int)
+                play_ui_sound("click", volume=0.5)
                 item_name = game.inventory.remove_from_belt(data)
                 if item_name is not None:
                     if game.inventory.add_item(item_name, 1):
@@ -519,11 +541,12 @@ def handle_inventory_click(game, pos):
                         game.add_to_log("Нет места в инвентаре!")
                 return
 
-    # ===== СТАРТ DRAG — по координатам, не по inventory_items =====
+    # ===== СТАРТ DRAG =====
     index = get_slot_index_at(game, pos)
     if index is not None:
         слоты = game.игрок.get("слоты", [])
         if 0 <= index < len(слоты) and слоты[index] is not None:
+            play_ui_sound("click", volume=0.5)
             item_name, count = слоты[index]
             game.inventory.drag_item = item_name
             game.inventory.drag_from_index = index
