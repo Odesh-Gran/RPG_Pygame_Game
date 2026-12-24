@@ -7,6 +7,26 @@ from systems import barriers as барьеры
 from ui.widgets import разбить_текст_на_строки, play_ui_sound
 
 
+# ===== КАРТА =====
+MAP_IMG_W = 1024
+MAP_IMG_H = 1024
+
+# Координаты в пикселях самой картинки map_bg.png (1024x1024)
+MAP_POINTS_IMG = {
+    "Сад":         (200, 200),
+    "Главный зал": (510, 180),
+    "Холл":        (510, 780),
+    "Коридор":     (510, 460),
+    "Убежище":     (160, 460),
+    "Кухня":       (847, 779),
+    "Библиотека":  (642, 460),
+    "Мастерская":  (845, 172),
+    "Темница":     (850, 450),
+    "Пруд":        (175, 800),
+    "Лестница":    (510, 308),
+}
+
+
 def _hover_sound(game, key, is_hover):
     """Проигрывает hover-звук при входе курсора на элемент."""
     if not hasattr(game, '_hover_rects'):
@@ -32,9 +52,117 @@ def _draw_panel(surface, rect, bg_top=(20, 22, 40), bg_bottom=(12, 13, 26), bord
     surface.blit(panel, rect.topleft)
 
 
+def _map_transform(game):
+    """Карта растягивается на весь экран: масштаб по X и Y отдельно."""
+    scale_x = WIDTH / MAP_IMG_W
+    scale_y = HEIGHT / MAP_IMG_H
+    return 0, 0, scale_x, scale_y
+
+
+def _img_to_screen(px, py, offset_x, offset_y, scale_x, scale_y):
+    return (offset_x + int(px * scale_x), offset_y + int(py * scale_y))
+
+
+def _show_barrier_confirmation(game, предмет, локация):
+    """Диалог подтверждения использования предмета для открытия барьера."""
+    panel_w, panel_h = 460, 240
+    panel_x = (WIDTH - panel_w) // 2
+    panel_y = (HEIGHT - panel_h) // 2
+
+    btn_w, btn_h = 140, 46
+    gap = 30
+    total_w = btn_w * 2 + gap
+    btn_start_x = panel_x + panel_w // 2 - total_w // 2
+    btn_y = panel_y + panel_h - 70
+
+    yes_rect = pygame.Rect(btn_start_x, btn_y, btn_w, btn_h)
+    no_rect = pygame.Rect(btn_start_x + btn_w + gap, btn_y, btn_w, btn_h)
+
+    def draw_btn(rect, text, hover, primary=False):
+        shadow = rect.move(0, 2)
+        pygame.draw.rect(game.screen, (0, 0, 0, 100), shadow, border_radius=6)
+        if hover:
+            bg, border, txt = GOLD, (255, 230, 140), BLACK
+        elif primary:
+            bg, border, txt = DARK_RED, GOLD, WHITE
+        else:
+            bg, border, txt = (30, 30, 50), GOLD, WHITE
+        pygame.draw.rect(game.screen, bg, rect, border_radius=6)
+        pygame.draw.rect(game.screen, border, rect, 2, border_radius=6)
+        label = game.font_medium.render(text, True, txt)
+        game.screen.blit(label, (rect.centerx - label.get_width() // 2,
+                                 rect.centery - label.get_height() // 2))
+
+    while True:
+        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 200))
+        game.screen.blit(overlay, (0, 0))
+
+        panel_surf = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
+        for i in range(panel_h):
+            ratio = i / max(1, panel_h - 1)
+            r = int(20 + 10 * ratio)
+            g = int(22 + 10 * ratio)
+            b = int(40 + 15 * ratio)
+            pygame.draw.line(panel_surf, (r, g, b, 240), (0, i), (panel_w, i))
+        pygame.draw.rect(panel_surf, GOLD, panel_surf.get_rect(), 2, border_radius=10)
+
+        corner = 12
+        for cx, cy in [(0, 0), (panel_w - corner, 0),
+                       (0, panel_h - corner), (panel_w - corner, panel_h - corner)]:
+            pygame.draw.rect(panel_surf, GOLD, (cx, cy, corner, corner), 2, border_radius=3)
+
+        game.screen.blit(panel_surf, (panel_x, panel_y))
+
+        title = game.font_medium.render("ИСПОЛЬЗОВАТЬ ПРЕДМЕТ?", True, GOLD)
+        game.screen.blit(title, (panel_x + panel_w // 2 - title.get_width() // 2, panel_y + 25))
+
+        pygame.draw.line(game.screen, (70, 60, 40),
+                         (panel_x + 40, panel_y + 65),
+                         (panel_x + panel_w - 40, panel_y + 65), 1)
+
+        sub = game.font_small.render(f"Использовать {предмет} для прохода в {локация}?", True, WHITE)
+        game.screen.blit(sub, (panel_x + panel_w // 2 - sub.get_width() // 2, panel_y + 85))
+
+        mouse_pos = pygame.mouse.get_pos()
+        yes_hover = yes_rect.collidepoint(mouse_pos)
+        no_hover = no_rect.collidepoint(mouse_pos)
+        _hover_sound(game, ("barrier_yes",), yes_hover)
+        _hover_sound(game, ("barrier_no",), no_hover)
+
+        draw_btn(yes_rect, "ДА", yes_hover, primary=True)
+        draw_btn(no_rect, "НЕТ", no_hover, primary=False)
+
+        pygame.display.flip()
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return False
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if yes_rect.collidepoint(event.pos):
+                    play_ui_sound("click", volume=0.5)
+                    return True
+                elif no_rect.collidepoint(event.pos):
+                    play_ui_sound("click", volume=0.5)
+                    return False
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    return False
+                elif event.key == pygame.K_RETURN or event.key == pygame.K_y:
+                    play_ui_sound("click", volume=0.5)
+                    return True
+                elif event.key == pygame.K_n:
+                    play_ui_sound("click", volume=0.5)
+                    return False
+
+        game.clock.tick(FPS)
+
+
 def draw_map(game):
     """Отрисовка карты с маркерами-точками."""
     game.screen.fill((15, 15, 25))
+
+    offset_x, offset_y, scale_x, scale_y = _map_transform(game)
 
     map_path = "assets/ui/map_bg.png"
     if os.path.exists(map_path):
@@ -50,19 +178,11 @@ def draw_map(game):
     title = game.font_large.render("КАРТА МЕСТНОСТИ", True, GOLD)
     game.screen.blit(title, (WIDTH // 2 - title.get_width() // 2, 30))
 
-    game.map_points = {
-        "Главный зал": (WIDTH // 2 - 100, HEIGHT // 2 - 100),
-        "Холл": (WIDTH // 2, HEIGHT // 2 - 50),
-        "Библиотека": (WIDTH // 2 - 200, HEIGHT // 2 - 50),
-        "Темница": (WIDTH // 2 + 100, HEIGHT // 2 + 100),
-        "Кухня": (WIDTH // 2 + 200, HEIGHT // 2),
-        "Коридор": (WIDTH // 2 + 50, HEIGHT // 2 - 150),
-        "Лестница": (WIDTH // 2 - 50, HEIGHT // 2 + 150),
-        "Убежище": (WIDTH // 2 - 150, HEIGHT // 2 + 100),
-        "Мастерская": (WIDTH // 2 + 250, HEIGHT // 2 + 50),
-        "Сад": (WIDTH // 2 + 300, HEIGHT // 2 + 150),
-        "Пруд": (WIDTH // 2 - 300, HEIGHT // 2 + 200),
-    }
+    # пересчёт координат картинки (1024x1024) -> экран (WIDTH x HEIGHT)
+    game.map_points = {}
+    for название, (px, py) in MAP_POINTS_IMG.items():
+        sx, sy = _img_to_screen(px, py, offset_x, offset_y, scale_x, scale_y)
+        game.map_points[название] = (sx, sy)
 
     инвентарь_словарь = {}
     for предмет in game.игрок["инвентарь"]:
@@ -78,16 +198,15 @@ def draw_map(game):
     game.map_hover_hint = None
 
     pulse = abs(pygame.time.get_ticks() % 1000 - 500) / 500
+    click_radius = 30
 
     for название, (x, y) in game.map_points.items():
         if название not in локации.локации:
             continue
 
         доступна, причина, подсказка = барьеры.проверить_доступность_локации(название, инвентарь_словарь)
-
         is_current = (название == game.текущая_локация)
 
-        click_radius = 30
         hover = (mouse_pos[0] - x) ** 2 + (mouse_pos[1] - y) ** 2 < click_radius ** 2
         _hover_sound(game, ("map_marker", название), hover)
 
@@ -95,7 +214,6 @@ def draw_map(game):
             game.доступные_локации[название] = pygame.Rect(
                 x - click_radius, y - click_radius, click_radius * 2, click_radius * 2
             )
-
             if is_current:
                 color = HEALTH_GREEN
                 radius = 12 + int(4 * pulse)
@@ -111,7 +229,6 @@ def draw_map(game):
                 "причина": причина,
                 "подсказка": подсказка
             }
-
             if hover:
                 color = BLOOD_RED
                 radius = 14
@@ -175,7 +292,6 @@ def draw_map(game):
                 y_off += line_h
 
             y_off += 10
-
             for line in hint_lines:
                 t3 = game.font_small.render(line, True, GOLD)
                 game.screen.blit(t3, (tip_x + 15, y_off))
@@ -258,34 +374,33 @@ def handle_map_click(game, pos):
             play_ui_sound("click", volume=0.5)
             print(f"КЛИК ПО ЛОКАЦИИ: {название}")
 
-            инвентарь_словарь = {}
-            for предмет in game.игрок["инвентарь"]:
-                инвентарь_словарь[предмет] = инвентарь_словарь.get(предмет, 0) + 1
-
             if барьеры.is_barrier_open(название):
                 game.change_location(название)
                 return
 
             барьер_найден = False
-            for барьер_ключ, барьер in барьеры.барьеры.get(game.текущая_локация, {}).items():
-                if барьер["локация_назначения"] == название:
-                    барьер_найден = True
+            for локация_источник, барьеры_локации in барьеры.барьеры.items():
+                for барьер_ключ, барьер in барьеры_локации.items():
+                    if барьер["локация_назначения"] == название:
+                        барьер_найден = True
+                        нужный_предмет = барьер["требуется"]
+                        нужное_количество = барьер.get("требуется_количество", 1)
 
-                    успех, сообщение, новый_инвентарь = барьеры.открыть_локацию_через_барьер(
-                        game.текущая_локация, название, инвентарь_словарь
-                    )
-
-                    if успех:
-                        game.игрок["инвентарь"] = []
-                        for предмет, колво in новый_инвентарь.items():
-                            game.игрок["инвентарь"].extend([предмет] * колво)
-                        game.add_to_log(сообщение)
-                        барьеры.открытые_барьеры.add(название)
-                        game.change_location(название)
-                        return
-                    else:
-                        game.add_to_log(сообщение)
-                        return
+                        if game.inventory.count_item(нужный_предмет) >= нужное_количество:
+                            if _show_barrier_confirmation(game, нужный_предмет, название):
+                                print(f"БАРЬЕР: диалог подтверждён, предмет={нужный_предмет}, локация={название}")
+                                game.inventory.remove_item(нужный_предмет, нужное_количество)
+                                print(f"БАРЬЕР: после списания, масло={game.inventory.count_item(нужный_предмет)}")
+                                барьеры.открытые_барьеры.add(название)
+                                print(f"БАРЬЕР: открытые={барьеры.открытые_барьеры}")
+                                game.add_to_log(барьер.get("альтернативный_текст", f"Ты используешь {нужный_предмет}. Путь открыт!"))
+                                game.change_location(название)
+                                return
+                            else:
+                                return
+                        else:
+                            game.add_to_log(f"У тебя нет {нужный_предмет} ({нужное_количество} шт).")
+                            return
 
             if not барьер_найден:
                 game.change_location(название)

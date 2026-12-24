@@ -23,14 +23,12 @@ def close_loot_panel(game):
         game.inventory.add_item(rare)
         game.add_to_log(f"РЕДКИЙ ДРОП: {rare}!")
 
-    from entities.player import игрок as глобальный_игрок, изменить_уровень
+    from entities.player import добавить_опыт
 
-    глобальный_игрок.update(game.игрок)
-    глобальный_игрок["опыт"] += getattr(game, 'loot_exp', 0)
-    game.add_to_log(f"+{game.loot_exp} опыта")
-
-    изменить_уровень()
-    game.игрок.update(глобальный_игрок)
+    опыт = getattr(game, 'loot_exp', 0)
+    if опыт > 0:
+        добавить_опыт(game.игрок, опыт)
+        game.add_to_log(f"+{опыт} опыта")
 
     game.loot_panel_active = False
     game.loot_items = []

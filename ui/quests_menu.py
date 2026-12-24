@@ -30,6 +30,20 @@ TAB_H = 56
 TAB_GAP = 10
 TAB_X = BOOK_X - TAB_W + 10
 
+# ===== ПИКСЕЛЬНАЯ ПАЛИТРА КНИГИ =====
+PAGE_LIGHT = (238, 228, 200)
+PAGE_MID = (224, 212, 182)
+PAGE_DARK = (198, 184, 152)
+PAGE_EDGE = (150, 132, 100)
+PAGE_LINE = (176, 160, 128)
+COVER_DARK = (74, 48, 28)
+COVER_MID = (104, 70, 42)
+COVER_LIGHT = (140, 98, 60)
+SPINE_DARK = (58, 38, 22)
+SPINE_LIGHT = (96, 66, 40)
+GOLD = (196, 160, 84)
+GOLD_DARK = (138, 108, 52)
+
 
 def _hover_sound(self, key, is_hover):
     """Проигрывает hover-звук при входе курсора на элемент."""
@@ -44,26 +58,130 @@ def _hover_sound(self, key, is_hover):
         self._hover_rects.discard(key)
 
 
+def _px_rect(surf, color, rect, px=3):
+    """Пиксельный прямоугольник: скругления имитируются ступенчатыми срезами углов."""
+    x, y, w, h = rect
+    if w <= 0 or h <= 0:
+        return
+    pygame.draw.rect(surf, color, (x + px, y, w - px * 2, h))
+    pygame.draw.rect(surf, color, (x, y + px, w, h - px * 2))
+    pygame.draw.rect(surf, color, (x + px // 2, y + px // 2, w - px, h - px))
+
+
+def _px_frame(surf, color, rect, px=3, t=2):
+    """Пиксельная рамка по контуру (ступенчатые углы)."""
+    x, y, w, h = rect
+    pygame.draw.rect(surf, color, (x + px, y, w - px * 2, t))
+    pygame.draw.rect(surf, color, (x + px, y + h - t, w - px * 2, t))
+    pygame.draw.rect(surf, color, (x, y + px, t, h - px * 2))
+    pygame.draw.rect(surf, color, (x + w - t, y + px, t, h - px * 2))
+    # ступеньки углов
+    for cx, cy in ((x + px, y + px), (x + w - px - t, y + px),
+                   (x + px, y + h - px - t), (x + w - px - t, y + h - px - t)):
+        pygame.draw.rect(surf, color, (cx, cy, t, t))
+
+
+def _draw_page_lines(surf, rect, line_h=26, margin=18, color=PAGE_LINE):
+    """Полосы-«строки текста» на странице (имитация печатного текста)."""
+    x, y, w, h = rect
+    yy = y + margin
+    i = 0
+    while yy + 4 < y + h - margin:
+        # длина полосы «плавает», как у реального текста
+        width = w - margin * 2 - (i * 37 % 90)
+        if width < w * 0.35:
+            width = w - margin * 2
+        pygame.draw.rect(surf, color, (x + margin, yy, width, 4))
+        # короткая строка-«абзац»
+        if i % 7 == 6:
+            pygame.draw.rect(surf, color, (x + margin, yy + 10, int(width * 0.55), 4))
+            yy += line_h + 10
+        else:
+            yy += line_h
+        i += 1
+
+
 def _draw_book(self):
-    """Рисует раскрытую книгу (фон, корешок, страницы)."""
-    shadow = pygame.Surface((BOOK_W + 40, BOOK_H + 40), pygame.SRCALPHA)
-    pygame.draw.rect(shadow, (0, 0, 0, 120), shadow.get_rect(), border_radius=20)
-    self.screen.blit(shadow, (BOOK_X - 20, BOOK_Y - 10))
+    """Рисует раскрытую книгу в пиксельном 3D-стиле."""
+    # ---- тень под книгой (ступенчатая, пиксельная) ----
+    for i, alpha in enumerate((90, 70, 50, 30)):
+        sh = pygame.Surface((BOOK_W + 60, BOOK_H + 60), pygame.SRCALPHA)
+        pygame.draw.rect(sh, (0, 0, 0, alpha),
+                         (i * 4, i * 4, BOOK_W + 60 - i * 8, BOOK_H + 60 - i * 8))
+        self.screen.blit(sh, (BOOK_X - 30 - i * 4, BOOK_Y - 22 - i * 4))
 
+    # ---- обложка (видна по краям, даёт толщину) ----
+    cover = pygame.Rect(BOOK_X - 10, BOOK_Y - 10, BOOK_W + 20, BOOK_H + 20)
+    _px_rect(self.screen, COVER_DARK, cover, px=8)
+    pygame.draw.rect(self.screen, COVER_MID,
+                     (cover.x + 4, cover.y + 4, cover.w - 8, cover.h - 8))
+    # блик по верхней кромке обложки
+    pygame.draw.rect(self.screen, COVER_LIGHT,
+                     (cover.x + 10, cover.y + 6, cover.w - 20, 3))
+    # золотые уголки
+    for cx, cy in ((cover.x + 6, cover.y + 6),
+                   (cover.right - 18, cover.y + 6),
+                   (cover.x + 6, cover.bottom - 18),
+                   (cover.right - 18, cover.bottom - 18)):
+        pygame.draw.rect(self.screen, GOLD, (cx, cy, 12, 12))
+        pygame.draw.rect(self.screen, GOLD_DARK, (cx + 3, cy + 3, 6, 6))
+
+    # ---- левая и правая страницы ----
     left_rect = pygame.Rect(BOOK_X, BOOK_Y, BOOK_W // 2, BOOK_H)
-    pygame.draw.rect(self.screen, (230, 220, 190), left_rect, border_radius=6)
     right_rect = pygame.Rect(BOOK_X + BOOK_W // 2, BOOK_Y, BOOK_W // 2, BOOK_H)
-    pygame.draw.rect(self.screen, (235, 225, 195), right_rect, border_radius=6)
+    _px_rect(self.screen, PAGE_LIGHT, left_rect, px=6)
+    _px_rect(self.screen, PAGE_LIGHT, right_rect, px=6)
 
+    # ---- слои страниц по краям (толщина книги) ----
+    for i in range(1, 5):
+        c = PAGE_MID if i % 2 else PAGE_DARK
+        pygame.draw.rect(self.screen, c,
+                         (left_rect.x + 3, left_rect.bottom - 2 + i * 2,
+                          left_rect.w - 6, 2))
+        pygame.draw.rect(self.screen, c,
+                         (right_rect.x + 3, right_rect.bottom - 2 + i * 2,
+                          right_rect.w - 6, 2))
+        pygame.draw.rect(self.screen, c,
+                         (left_rect.right + i * 2, left_rect.y + 6,
+                          2, left_rect.h - 12))
+        pygame.draw.rect(self.screen, c,
+                         (right_rect.x - i * 2, right_rect.y + 6,
+                          2, right_rect.h - 12))
+
+    # ---- затемнение у корешка (объём) ----
+    for i in range(0, 26, 2):
+        a = int(70 * (1 - i / 26))
+        shade = pygame.Surface((4, BOOK_H - 24), pygame.SRCALPHA)
+        shade.fill((0, 0, 0, a))
+        self.screen.blit(shade, (left_rect.right - 4 - i, BOOK_Y + 12))
+        self.screen.blit(shade, (right_rect.x + i, BOOK_Y + 12))
+
+    # ---- корешок ----
     spine = pygame.Rect(BOOK_X + BOOK_W // 2 - SPINE_W // 2, BOOK_Y, SPINE_W, BOOK_H)
-    pygame.draw.rect(self.screen, (120, 90, 60), spine)
-    pygame.draw.line(self.screen, (90, 65, 40),
-                     (spine.x + 3, BOOK_Y), (spine.x + 3, BOOK_Y + BOOK_H), 1)
-    pygame.draw.line(self.screen, (160, 130, 90),
-                     (spine.right - 3, BOOK_Y), (spine.right - 3, BOOK_Y + BOOK_H), 1)
+    pygame.draw.rect(self.screen, SPINE_DARK, spine)
+    pygame.draw.rect(self.screen, SPINE_LIGHT,
+                     (spine.x + 3, spine.y, SPINE_W - 8, BOOK_H))
+    pygame.draw.line(self.screen, SPINE_DARK,
+                     (spine.x + 3, BOOK_Y), (spine.x + 3, BOOK_Y + BOOK_H), 2)
+    pygame.draw.line(self.screen, (70, 48, 28),
+                     (spine.right - 4, BOOK_Y), (spine.right - 4, BOOK_Y + BOOK_H), 2)
+    # поперечные «швы» корешка
+    for yy in range(BOOK_Y + 30, BOOK_Y + BOOK_H - 20, 64):
+        pygame.draw.rect(self.screen, SPINE_DARK, (spine.x + 3, yy, SPINE_W - 8, 2))
 
-    pygame.draw.rect(self.screen, (90, 65, 40), pygame.Rect(BOOK_X, BOOK_Y, BOOK_W, BOOK_H),
-                     3, border_radius=6)
+    # ---- полосы-«строки» на страницах ----
+    left_inner = pygame.Rect(LEFT_X - 10, LEFT_Y - 10,
+                             BOOK_W // 2 - SPINE_W // 2 - PAGE_PAD * 2 + 10, LEFT_H + 20)
+    right_inner = pygame.Rect(RIGHT_X - 10, RIGHT_Y - 10, RIGHT_W + 20, RIGHT_H + 20)
+    _draw_page_lines(self.screen, left_inner, line_h=28, margin=16)
+    _draw_page_lines(self.screen, right_inner, line_h=28, margin=16)
+
+    # ---- рамка-контур книги ----
+    _px_frame(self.screen, PAGE_EDGE, pygame.Rect(BOOK_X, BOOK_Y, BOOK_W, BOOK_H),
+              px=6, t=2)
+    # верхняя кромка страниц (светлый блик)
+    pygame.draw.rect(self.screen, (250, 244, 222),
+                     (BOOK_X + 8, BOOK_Y + 2, BOOK_W - 16, 3))
 
 
 def _wrap_text(text, max_width, font):
@@ -92,11 +210,11 @@ def draw_quests_menu(self):
 
     _draw_book(self)
 
-    # ===== ЗАКЛАДКИ (выступают слева) =====
+    # ===== ЗАКЛАДКИ (выступают слева, пиксельные с зубцом) =====
     tabs = [
-        ("сюжетные", "Сюжетные", (180, 90, 70)),
-        ("дополнительные", "Дополнительные", (90, 140, 180)),
-        ("ежедневные", "Ежедневные", (160, 140, 70)),
+        ("сюжетные", "Сюжетные", (172, 86, 68)),
+        ("дополнительные", "Дополнительные", (86, 132, 172)),
+        ("ежедневные", "Ежедневные", (156, 134, 68)),
     ]
     self.quests_tab_buttons = []
     tab_y = BOOK_Y + 90
@@ -108,12 +226,31 @@ def draw_quests_menu(self):
         hover = rect.collidepoint(mouse_pos)
         _hover_sound(self, ("quest_tab", key), hover)
 
-        bg = color if active else tuple(max(0, c - 50) for c in color)
+        # цвет закладки
+        bg = color if active else tuple(max(0, c - 55) for c in color)
         if hover and not active:
             bg = tuple(min(255, c + 20) for c in bg)
-        pygame.draw.rect(self.screen, bg, rect, border_radius=6)
-        pygame.draw.rect(self.screen, (90, 65, 40), rect, 2, border_radius=6)
-        text = self.font_small.render(label, True, (255, 245, 230) if active else (220, 210, 190))
+
+        # выступающий «язычок» слева
+        tongue = pygame.Rect(rect.x - 14, rect.y + 8, 14, TAB_H - 16)
+        _px_rect(self.screen, bg, tongue, px=4)
+        _px_rect(self.screen, bg, rect, px=6)
+
+        # тень под закладкой
+        pygame.draw.rect(self.screen, (40, 28, 18),
+                         (rect.x + 2, rect.bottom - 2, rect.w - 4, 3))
+        # пиксельная рамка
+        _px_frame(self.screen, (58, 40, 24), rect, px=6, t=2)
+        # светлая кромка сверху
+        pygame.draw.rect(self.screen, tuple(min(255, c + 45) for c in bg),
+                         (rect.x + 8, rect.y + 3, rect.w - 16, 2))
+        # золотая полоска у активной закладки
+        if active:
+            pygame.draw.rect(self.screen, GOLD,
+                             (rect.right - 8, rect.y + 8, 4, rect.h - 16))
+
+        text_color = (255, 245, 230) if active else (216, 204, 184)
+        text = self.font_small.render(label, True, text_color)
         self.screen.blit(text, (rect.centerx - text.get_width() // 2,
                                 rect.centery - text.get_height() // 2))
         self.quests_tab_buttons.append((key, rect))
@@ -153,17 +290,23 @@ def draw_quests_menu(self):
         hover = rect.collidepoint(mouse_pos)
         _hover_sound(self, ("quest_row", квест["id"]), hover)
 
+        # «пергаментная» строка списка
         if selected:
-            bg = (200, 180, 140)
+            bg = (214, 194, 152)
         elif hover:
-            bg = (220, 205, 170)
+            bg = (226, 212, 176)
         else:
-            bg = (210, 195, 160)
-        pygame.draw.rect(self.screen, bg, rect, border_radius=6)
-        pygame.draw.rect(self.screen, цвет, rect, 2, border_radius=6)
+            bg = (218, 204, 168)
+        _px_rect(self.screen, bg, rect, px=5)
+        _px_frame(self.screen, цвет if selected else (150, 132, 100), rect, px=5, t=2)
+        # тень снизу
+        pygame.draw.rect(self.screen, (168, 152, 120),
+                         (rect.x + 6, rect.bottom - 2, rect.w - 12, 2))
+        # маркер слева
+        pygame.draw.rect(self.screen, цвет, (rect.x + 6, rect.y + 10, 4, ITEM_H - 20))
 
         name = self.font_medium.render(квест["название"], True, цвет)
-        self.screen.blit(name, (rect.x + 14, rect.y + 8))
+        self.screen.blit(name, (rect.x + 18, rect.y + 8))
 
         st = self.font_small.render(f"[{статус}]", True, цвет)
         self.screen.blit(st, (rect.right - st.get_width() - 14, rect.y + 10))
@@ -174,11 +317,11 @@ def draw_quests_menu(self):
 
     if max_scroll > 0:
         track = pygame.Rect(LEFT_X + LEFT_W + 6, LEFT_Y, 8, LEFT_H)
-        pygame.draw.rect(self.screen, (190, 175, 140), track, border_radius=4)
+        _px_rect(self.screen, (196, 180, 146), track, px=3)
         thumb_h = max(30, int(LEFT_H * VISIBLE_ROWS / len(квесты)))
         thumb_y = LEFT_Y + int((LEFT_H - thumb_h) * (self.quests_scroll / max_scroll))
         thumb = pygame.Rect(track.x, thumb_y, 8, thumb_h)
-        pygame.draw.rect(self.screen, (120, 95, 60), thumb, border_radius=4)
+        _px_rect(self.screen, (124, 98, 62), thumb, px=3)
 
     # ===== ДЕТАЛИ КВЕСТА (правая страница) =====
     выбранный = None
@@ -243,24 +386,29 @@ def draw_quests_menu(self):
         _hover_sound(self, ("quest_accept",), hover)
 
         if can_accept:
-            bg = (150, 120, 60) if hover else (130, 100, 50)
+            bg = (158, 126, 62) if hover else (134, 104, 52)
             text_color = (255, 245, 225)
             label = "Принять квест"
         elif статус == "активен":
-            bg = (100, 100, 100)
-            text_color = (180, 180, 180)
+            bg = (104, 100, 96)
+            text_color = (186, 182, 176)
             label = "Уже активен"
         elif статус == "выполнен":
-            bg = (60, 110, 60)
-            text_color = (200, 230, 200)
+            bg = (62, 112, 62)
+            text_color = (204, 232, 204)
             label = "Выполнен"
         else:
-            bg = (90, 85, 80)
-            text_color = (150, 145, 140)
+            bg = (92, 86, 80)
+            text_color = (152, 146, 140)
             label = "Заблокирован"
 
-        pygame.draw.rect(self.screen, bg, btn_rect, border_radius=8)
-        pygame.draw.rect(self.screen, (90, 65, 40), btn_rect, 2, border_radius=8)
+        _px_rect(self.screen, bg, btn_rect, px=7)
+        _px_frame(self.screen, (70, 48, 28), btn_rect, px=7, t=2)
+        # светлая кромка + тень
+        pygame.draw.rect(self.screen, tuple(min(255, c + 40) for c in bg),
+                         (btn_rect.x + 10, btn_rect.y + 4, btn_rect.w - 20, 2))
+        pygame.draw.rect(self.screen, (56, 38, 22),
+                         (btn_rect.x + 6, btn_rect.bottom - 3, btn_rect.w - 12, 3))
         btn_text = self.font_medium.render(label, True, text_color)
         self.screen.blit(btn_text, (btn_rect.centerx - btn_text.get_width() // 2,
                                     btn_rect.centery - btn_text.get_height() // 2))
@@ -277,9 +425,11 @@ def draw_quests_menu(self):
     back_hover = back_rect.collidepoint(mouse_pos)
     _hover_sound(self, ("quest_back",), back_hover)
 
-    pygame.draw.rect(self.screen, (190, 150, 100) if back_hover else (170, 130, 85),
-                     back_rect, border_radius=6)
-    pygame.draw.rect(self.screen, (90, 65, 40), back_rect, 2, border_radius=6)
+    back_bg = (196, 156, 104) if back_hover else (174, 134, 88)
+    _px_rect(self.screen, back_bg, back_rect, px=6)
+    _px_frame(self.screen, (70, 48, 28), back_rect, px=6, t=2)
+    pygame.draw.rect(self.screen, (222, 188, 132),
+                     (back_rect.x + 8, back_rect.y + 3, back_rect.w - 16, 2))
     back_text = self.font_medium.render("Назад", True, (60, 40, 20))
     self.screen.blit(back_text, (back_rect.centerx - back_text.get_width() // 2,
                                  back_rect.centery - back_text.get_height() // 2))

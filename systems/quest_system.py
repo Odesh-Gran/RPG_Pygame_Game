@@ -2,6 +2,8 @@ import json
 import os
 from entities import items as предметы
 from systems import time_system as время
+from entities.player import добавить_опыт
+
 print(os.path.exists("data/quests.json"))
 
 
@@ -169,6 +171,12 @@ class QuestSystem:
                     self.прогресс[квест_id][ключ] = старое + 1
                     print(f"         Прогресс: {старое} -> {self.прогресс[квест_id][ключ]}")
 
+            elif тип_квеста == "крафт":
+                ключ = "крафт"
+                старое = self.прогресс[квест_id].get(ключ, 0)
+                self.прогресс[квест_id][ключ] = старое + 1
+                print(f"         Прогресс: {старое} -> {self.прогресс[квест_id][ключ]}")
+
             if self.проверить_выполнение(квест_id, игрок):
                 print(f"КВЕСТ ВЫПОЛНЕН! {квест_id}")
                 игрок["активные_квесты"].remove(квест_id)
@@ -225,12 +233,10 @@ class QuestSystem:
 
     def выдать_награду(self, игрок, награда, inventory=None):
         """Выдаёт награду за квест."""
-        from entities.player import добавить_опыт
-
         print(f"\nВЫПОЛНЕН КВЕСТ! Награда:")
 
         if "опыт" in награда:
-            добавить_опыт(награда["опыт"])
+            добавить_опыт(игрок, награда["опыт"])
             print(f"   Опыт +{награда['опыт']}")
 
         if "монеты" in награда:
